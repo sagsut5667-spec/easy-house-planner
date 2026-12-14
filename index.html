@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#172554">
+  <title>Easy House Planner – Login</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="brand">
+      <div class="logo">E</div>
+      <div>
+        <h1>Easy House Planner</h1>
+        <p>तुमचे घराचे नकाशे सुरक्षित ठेवा</p>
+      </div>
+    </header>
+
+    <section id="auth-card" class="card">
+      <div class="tabs">
+        <button id="show-login" class="tab active" type="button">Login</button>
+        <button id="show-signup" class="tab" type="button">नवीन खाते</button>
+      </div>
+
+      <form id="login-form">
+        <h2>पुन्हा स्वागत आहे</h2>
+        <label for="login-email">Gmail / Email</label>
+        <input id="login-email" type="email" autocomplete="email" placeholder="उदा. yourname@gmail.com" required>
+        <label for="login-password">Password</label>
+        <input id="login-password" type="password" autocomplete="current-password" minlength="8" required>
+        <button class="primary" type="submit">Login करा</button>
+        <button id="forgot-password" class="link-button" type="button">Password विसरलात?</button>
+      </form>
+
+      <form id="signup-form" hidden>
+        <h2>नवीन खाते तयार करा</h2>
+        <label for="signup-name">तुमचे नाव</label>
+        <input id="signup-name" type="text" autocomplete="name" maxlength="80" placeholder="पूर्ण नाव" required>
+        <label for="signup-email">Gmail / Email</label>
+        <input id="signup-email" type="email" autocomplete="email" placeholder="उदा. yourname@gmail.com" required>
+        <label for="signup-password">Password</label>
+        <input id="signup-password" type="password" autocomplete="new-password" minlength="8" placeholder="किमान 8 अक्षरे" required>
+        <p class="hint">अक्षरे, अंक आणि विशेष चिन्ह वापरून मजबूत Password ठेवा.</p>
+        <button class="primary" type="submit">खाते तयार करा</button>
+      </form>
+
+      <div id="message" class="message" role="status" aria-live="polite"></div>
+      <p class="legal">खाते तयार करून तुम्ही Easy House Planner च्या वापराच्या अटी आणि गोपनीयता धोरण मान्य करता.</p>
+    </section>
+
+    <section id="user-card" class="card" hidden>
+      <h2>तुम्ही Login झाला आहात</h2>
+      <p id="user-email" class="user-email"></p>
+      <p class="hint">हा Authentication चा पहिला टप्पा आहे. नकाशा तयार करण्याचे मॉड्यूल पुढे याच खात्याशी जोडले जाईल.</p>
+      <button id="logout" class="primary" type="button">Logout</button>
+    </section>
+
+    <footer>Easy House Planner · सुरक्षित खाते व्यवस्था</footer>
+  </main>
+  <script type="module" src="/src.js"></script>
+</body>
+</html>
