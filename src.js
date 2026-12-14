@@ -2,8 +2,8 @@ import { createClient } from "@supabase/supabase-js";
 
 // Supabase Dashboard → Project Settings → API येथे हे दोन public values मिळतात.
 // Anon/publishable key frontend मध्ये वापरता येतो; service_role key कधीही इथे ठेवू नका.
-const SUPABASE_URL = "PASTE_YOUR_SUPABASE_PROJECT_URL";
-const SUPABASE_ANON_KEY = "PASTE_YOUR_SUPABASE_ANON_OR_PUBLISHABLE_KEY";
+const SUPABASE_URL = "https://djmrpmxhqtxgcsoeanbv.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_d83M_j0OX8ZQBQtUb9775g_zqyGjRfz";
 
 const $ = (id) => document.getElementById(id);
 const message = $("message");
