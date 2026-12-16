@@ -1,154 +1,588 @@
 
 import { createClient } from "@supabase/supabase-js";
 
-// Supabase Public Configuration
+// Supabase connection
 const SUPABASE_URL = "https://djmrpmxhqtxgcsoeanbv.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_d83M_j0OX8ZQBQtUb9775g_zqyGjRfz";
 
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+// Elements
 const $ = (id) => document.getElementById(id);
-const message = $("message");
-let supabase = null;
 
-function showMessage(text, type = "info") {
-  message.textContent = text;
-  message.className = `message ${type}`;
+let currentUser = null;
+let currentTool = "wall";
+let drawings = [];
+let undoStack = [];
+let canvas = null;
+let ctx = null;
+
+// Language
+const translations = {
+  mr: {
+    login: "लॉगिन",
+    signup: "नवीन खाते तयार करा",
+    logout: "बाहेर पडा",
+    email: "ईमेल",
+    password: "पासवर्ड",
+    name: "पूर्ण नाव",
+    loginButton: "लॉगिन करा",
+    signupButton: "खाते तयार करा",
+    forgot: "पासवर्ड विसरलात?",
+    planner: "घराचा नकाशा तयार करा",
+    createPlot: "प्लॉट तयार करा",
+    drawing: "नकाशा काढा",
+    wall: "भिंत",
+    door: "दरवाजा",
+    window: "खिडकी",
+    room: "खोली",
+    undo: "मागील कृती रद्द करा",
+    save: "नकाशा जतन करा",
+    front: "समोरील रुंदी (फूट)",
+    back: "मागील रुंदी (फूट)",
+    left: "डावी बाजू (फूट)",
+    right: "उजवी बाजू (फूट)",
+    road: "रस्ता कोणत्या बाजूला?",
+    shape: "प्लॉटचा आकार",
+    message: "कृपया माहिती भरा."
+  },
+  hi: {
+    login: "लॉगिन",
+    signup: "नया खाता बनाएं",
+    logout: "लॉगआउट",
+    email: "ईमेल",
+    password: "पासवर्ड",
+    name: "पूरा नाम",
+    loginButton: "लॉगिन करें",
+    signupButton: "खाता बनाएं",
+    forgot: "पासवर्ड भूल गए?",
+    planner: "घर का नक्शा बनाएं",
+    createPlot: "प्लॉट बनाएं",
+    drawing: "नक्शा बनाएं",
+    wall: "दीवार",
+    door: "दरवाजा",
+    window: "खिड़की",
+    room: "कमरा",
+    undo: "पिछला काम हटाएं",
+    save: "नक्शा सेव करें",
+    front: "सामने की चौड़ाई (फुट)",
+    back: "पीछे की चौड़ाई (फुट)",
+    left: "बाईं लंबाई (फुट)",
+    right: "दाईं लंबाई (फुट)",
+    road: "सड़क किस तरफ है?",
+    shape: "प्लॉट का आकार",
+    message: "कृपया जानकारी भरें।"
+  },
+  en: {
+    login: "Login",
+    signup: "Create Account",
+    logout: "Logout",
+    email: "Email",
+    password: "Password",
+    name: "Full Name",
+    loginButton: "Login",
+    signupButton: "Create Account",
+    forgot: "Forgot Password?",
+    planner: "Create House Plan",
+    createPlot: "Create Plot",
+    drawing: "Draw Plan",
+    wall: "Wall",
+    door: "Door",
+    window: "Window",
+    room: "Room",
+    undo: "Undo",
+    save: "Save Plan",
+    front: "Front Width (ft)",
+    back: "Back Width (ft)",
+    left: "Left Side (ft)",
+    right: "Right Side (ft)",
+    road: "Road Side",
+    shape: "Plot Shape",
+    message: "Please enter the details."
+  }
+};
+
+function showMessage(message, isError = false) {
+  const element = $("message");
+  if (!element) return;
+
+  element.textContent = message;
+  element.style.color = isError ? "#c62828" : "#16803c";
 }
 
-function setTab(mode) {
-  const login = mode === "login";
-  $("login-form").hidden = !login;
-  $("signup-form").hidden = login;
-  $("show-login").classList.toggle("active", login);
-  $("show-signup").classList.toggle("active", !login);
-  showMessage("");
+function applyLanguage() {
+  const selector = $("language-select");
+  const language = selector?.value || localStorage.getItem("ehp-language") || "mr";
+
+  localStorage.setItem("ehp-language", language);
+
+  const t = translations[language] || translations.mr;
+
+  document.querySelectorAll("[data-i18n]").forEach((element) => {
+    const key = element.dataset.i18n;
+    if (t[key]) element.textContent = t[key];
+  });
+
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((element) => {
+    const key = element.dataset.i18nPlaceholder;
+    if (t[key]) element.placeholder = t[key];
+  });
 }
 
-function showUser(user) {
-  $("auth-card").hidden = !!user;
-  $("user-card").hidden = !user;
-  if (user) $("user-email").textContent = user.email || "";
-}
+// Authentication
+async function signUp(event) {
+  event.preventDefault();
 
-function ready() {
-  return Boolean(supabase);
-}
+  const name = $("signup-name")?.value.trim();
+  const email = $("signup-email")?.value.trim();
+  const password = $("signup-password")?.value;
 
-// दुरुस्ती: आधी Configuration तपासा, मग Supabase तयार करा.
-if (
-  SUPABASE_URL.startsWith("https://") &&
-  !SUPABASE_URL.startsWith("PASTE_") &&
-  !SUPABASE_ANON_KEY.startsWith("PASTE_")
-) {
-  supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: {
-      autoRefreshToken: true,
-      persistSession: true,
-      detectSessionInUrl: true
+  if (!email || !password) {
+    showMessage("ईमेल आणि पासवर्ड भरा.", true);
+    return;
+  }
+
+  if (password.length < 6) {
+    showMessage("पासवर्ड किमान 6 अक्षरांचा असावा.", true);
+    return;
+  }
+
+  const button = $("signup-button");
+  if (button) button.disabled = true;
+
+  const { error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      data: { full_name: name || "" }
     }
   });
 
-  supabase.auth.getSession().then(({ data, error }) => {
-    if (error) showMessage(error.message, "error");
-    showUser(data.session?.user ?? null);
-  });
+  if (button) button.disabled = false;
 
-  supabase.auth.onAuthStateChange((_event, session) => {
-    showUser(session?.user ?? null);
-  });
+  if (error) {
+    showMessage(error.message, true);
+    return;
+  }
 
-} else {
-  showMessage("Supabase सेटअप तपासा.", "warning");
+  showMessage("नोंदणी झाली. ईमेल तपासून खाते सत्यापित करा.");
 }
 
-$("show-login").addEventListener("click", () => setTab("login"));
-$("show-signup").addEventListener("click", () => setTab("signup"));
-
-$("signup-form").addEventListener("submit", async (event) => {
+async function login(event) {
   event.preventDefault();
 
-  if (!ready()) return showMessage("Supabase सेटअप पूर्ण करा.", "error");
+  const email = $("login-email")?.value.trim();
+  const password = $("login-password")?.value;
 
-  const name = $("signup-name").value.trim();
-  const email = $("signup-email").value.trim();
-  const password = $("signup-password").value;
-
-  if (password.length < 8)
-    return showMessage("Password किमान 8 अक्षरांचा असावा.", "error");
-
-  const button = $("signup-form").querySelector("button[type=submit]");
-  button.disabled = true;
-  showMessage("खाते तयार होत आहे...");
-
-  try {
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { data: { full_name: name } }
-    });
-
-    if (error) return showMessage(error.message, "error");
-
-    if (data.session)
-      showMessage("खाते तयार झाले. तुम्ही Login झाला आहात.", "success");
-    else
-      showMessage("खाते तयार झाले. ई-मेलमधील verification link उघडा.", "success");
-
-    $("signup-form").reset();
-  } catch (error) {
-    showMessage(error.message, "error");
-  } finally {
-    button.disabled = false;
+  if (!email || !password) {
+    showMessage("ईमेल आणि पासवर्ड भरा.", true);
+    return;
   }
-});
 
-$("login-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
+  const button = $("login-button");
+  if (button) button.disabled = true;
 
-  if (!ready()) return showMessage("Supabase सेटअप पूर्ण करा.", "error");
-
-  const email = $("login-email").value.trim();
-  const password = $("login-password").value;
-  const button = $("login-form").querySelector("button[type=submit]");
-
-  button.disabled = true;
-  showMessage("Login तपासत आहोत...");
-
-  try {
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password
-    });
-
-    if (error) showMessage(error.message, "error");
-    else showMessage("Login यशस्वी.", "success");
-  } catch (error) {
-    showMessage(error.message, "error");
-  } finally {
-    button.disabled = false;
-  }
-});
-
-$("forgot-password").addEventListener("click", async () => {
-  if (!ready()) return showMessage("Supabase सेटअप पूर्ण करा.", "error");
-
-  const email = $("login-email").value.trim();
-
-  if (!email)
-    return showMessage("आधी Login मधील Email भरा.", "warning");
-
-  const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${window.location.origin}/`
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email,
+    password
   });
 
-  if (error) showMessage(error.message, "error");
-  else showMessage("Password reset लिंक ई-मेलवर पाठवली आहे.", "success");
-});
+  if (button) button.disabled = false;
 
-$("logout").addEventListener("click", async () => {
-  if (!ready()) return showMessage("Supabase जोडलेले नाही.", "error");
+  if (error) {
+    showMessage(error.message, true);
+    return;
+  }
 
+  currentUser = data.user;
+  showMessage("लॉगिन यशस्वी झाले.");
+  updateUserScreen();
+}
+
+async function logout() {
   const { error } = await supabase.auth.signOut();
 
-  if (error) showMessage(error.message, "error");
-  else showMessage("Logout झाले.", "success");
-});
+  if (error) {
+    showMessage(error.message, true);
+    return;
+  }
+
+  currentUser = null;
+  updateUserScreen();
+  showMessage("तुम्ही बाहेर पडलात.");
+}
+
+async function resetPassword() {
+  const email = $("login-email")?.value.trim();
+
+  if (!email) {
+    showMessage("आधी ईमेल टाका.", true);
+    return;
+  }
+
+  const { error } = await supabase.auth.resetPasswordForEmail(email);
+
+  if (error) {
+    showMessage(error.message, true);
+    return;
+  }
+
+  showMessage("पासवर्ड बदलण्यासाठी ईमेल पाठवला आहे.");
+}
+
+function updateUserScreen() {
+  const authCard = $("auth-card");
+  const userCard = $("user-card");
+  const userEmail = $("user-email");
+
+  if (authCard) authCard.hidden = !!currentUser;
+  if (userCard) userCard.hidden = !currentUser;
+  if (userEmail && currentUser) userEmail.textContent = currentUser.email;
+}
+
+// Authentication tabs
+function showAuthTab(tab) {
+  const loginForm = $("login-form");
+  const signupForm = $("signup-form");
+
+  if (loginForm) loginForm.hidden = tab !== "login";
+  if (signupForm) signupForm.hidden = tab !== "signup";
+}
+
+// Drawing
+function setupCanvas() {
+  canvas = $("plan-canvas");
+  if (!canvas) return;
+
+  ctx = canvas.getContext("2d");
+  resizeCanvas();
+
+  canvas.addEventListener("pointerdown", startDrawing);
+  canvas.addEventListener("pointerup", stopDrawing);
+  canvas.addEventListener("pointercancel", stopDrawing);
+  canvas.addEventListener("pointermove", drawOnCanvas);
+}
+
+function resizeCanvas() {
+  if (!canvas || !ctx) return;
+
+  const rect = canvas.getBoundingClientRect();
+  const ratio = window.devicePixelRatio || 1;
+
+  canvas.width = rect.width * ratio;
+  canvas.height = rect.height * ratio;
+
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  redraw();
+}
+
+let isDrawing = false;
+let startPoint = null;
+
+function getCanvasPoint(event) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: event.clientX - rect.left,
+    y: event.clientY - rect.top
+  };
+}
+
+function startDrawing(event) {
+  if (!currentUser || !canvas) return;
+
+  isDrawing = true;
+  startPoint = getCanvasPoint(event);
+  canvas.setPointerCapture(event.pointerId);
+}
+
+function stopDrawing(event) {
+  if (!isDrawing || !canvas) return;
+
+  const endPoint = getCanvasPoint(event);
+
+  if (startPoint) {
+    undoStack.push([...drawings]);
+
+    drawings.push({
+      tool: currentTool,
+      x1: startPoint.x,
+      y1: startPoint.y,
+      x2: endPoint.x,
+      y2: endPoint.y
+    });
+  }
+
+  isDrawing = false;
+  startPoint = null;
+  redraw();
+}
+
+function drawOnCanvas(event) {
+  if (!isDrawing || !startPoint) return;
+
+  const point = getCanvasPoint(event);
+  redraw();
+
+  ctx.save();
+  ctx.strokeStyle = "#1976d2";
+  ctx.lineWidth = 3;
+
+  ctx.beginPath();
+
+  if (currentTool === "wall") {
+    ctx.moveTo(startPoint.x, startPoint.y);
+    ctx.lineTo(point.x, point.y);
+  } else if (currentTool === "door") {
+    ctx.arc(startPoint.x, startPoint.y, 18, 0, Math.PI / 2);
+  } else if (currentTool === "window") {
+    ctx.moveTo(startPoint.x, startPoint.y);
+    ctx.lineTo(point.x, point.y);
+    ctx.moveTo(startPoint.x, startPoint.y + 5);
+    ctx.lineTo(point.x, point.y + 5);
+  } else {
+    ctx.rect(
+      startPoint.x,
+      startPoint.y,
+      point.x - startPoint.x,
+      point.y - startPoint.y
+    );
+  }
+
+  ctx.stroke();
+  ctx.restore();
+}
+
+function redraw() {
+  if (!ctx || !canvas) return;
+
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+
+  ctx.clearRect(0, 0, width, height);
+
+  ctx.strokeStyle = "#dddddd";
+  ctx.lineWidth = 1;
+
+  for (let x = 0; x < width; x += 20) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, height);
+    ctx.stroke();
+  }
+
+  for (let y = 0; y < height; y += 20) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+
+  drawings.forEach((item) => {
+    ctx.strokeStyle = "#202020";
+    ctx.lineWidth = item.tool === "wall" ? 4 : 2;
+    ctx.beginPath();
+
+    if (item.tool === "wall") {
+      ctx.moveTo(item.x1, item.y1);
+      ctx.lineTo(item.x2, item.y2);
+    } else if (item.tool === "door") {
+      ctx.arc(item.x1, item.y1, 18, 0, Math.PI / 2);
+    } else if (item.tool === "window") {
+      ctx.moveTo(item.x1, item.y1);
+      ctx.lineTo(item.x2, item.y2);
+      ctx.moveTo(item.x1, item.y1 + 5);
+      ctx.lineTo(item.x2, item.y2 + 5);
+    } else {
+      ctx.rect(
+        item.x1,
+        item.y1,
+        item.x2 - item.x1,
+        item.y2 - item.y1
+      );
+    }
+
+    ctx.stroke();
+  });
+}
+
+function chooseTool(tool) {
+  currentTool = tool;
+
+  document.querySelectorAll(".tool-button").forEach((button) => {
+    button.classList.remove("active");
+  });
+
+  const selected = $(`draw-${tool}`);
+  if (selected) selected.classList.add("active");
+}
+
+function undoDrawing() {
+  if (!undoStack.length) return;
+
+  drawings = undoStack.pop();
+  redraw();
+}
+
+// Create plot outline
+function createPlot() {
+  if (!currentUser) {
+    showMessage("नकाशा तयार करण्यासाठी आधी लॉगिन करा.", true);
+    return;
+  }
+
+  const front = Number($("plot-front")?.value);
+  const back = Number($("plot-back")?.value);
+  const left = Number($("plot-left")?.value);
+  const right = Number($("plot-right")?.value);
+
+  if (![front, back, left, right].every((value) => value > 0)) {
+    showMessage("प्लॉटची चारही मापे योग्य भरा.", true);
+    return;
+  }
+
+  if (!canvas || !ctx) setupCanvas();
+
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+
+  const scale = Math.min(
+    (width - 60) / Math.max(front, back),
+    (height - 60) / Math.max(left, right)
+  );
+
+  const topWidth = front * scale;
+  const bottomWidth = back * scale;
+  const sideHeight = Math.min(left, right) * scale;
+
+  const center = width / 2;
+
+  undoStack.push([...drawings]);
+
+  drawings = [
+    {
+      tool: "wall",
+      x1: center - topWidth / 2,
+      y1: 30,
+      x2: center + topWidth / 2,
+      y2: 30
+    },
+    {
+      tool: "wall",
+      x1: center - bottomWidth / 2,
+      y1: 30 + sideHeight,
+      x2: center + bottomWidth / 2,
+      y2: 30 + sideHeight
+    },
+    {
+      tool: "wall",
+      x1: center - topWidth / 2,
+      y1: 30,
+      x2: center - bottomWidth / 2,
+      y2: 30 + sideHeight
+    },
+    {
+      tool: "wall",
+      x1: center + topWidth / 2,
+      y1: 30,
+      x2: center + bottomWidth / 2,
+      y2: 30 + sideHeight
+    }
+  ];
+
+  redraw();
+  showMessage("प्लॉटचा प्राथमिक आराखडा तयार झाला.");
+}
+
+// Save locally
+function savePlan() {
+  if (!currentUser) {
+    showMessage("आधी लॉगिन करा.", true);
+    return;
+  }
+
+  const plan = {
+    user: currentUser.id,
+    drawings,
+    savedAt: new Date().toISOString()
+  };
+
+  localStorage.setItem(
+    `ehp-plan-${currentUser.id}`,
+    JSON.stringify(plan)
+  );
+
+  showMessage("नकाशा या उपकरणात जतन झाला.");
+}
+
+function loadPlan() {
+  if (!currentUser) return;
+
+  const saved = localStorage.getItem(`ehp-plan-${currentUser.id}`);
+  if (!saved) return;
+
+  try {
+    const plan = JSON.parse(saved);
+    drawings = Array.isArray(plan.drawings) ? plan.drawings : [];
+    redraw();
+  } catch {
+    showMessage("जतन केलेला नकाशा उघडता आला नाही.", true);
+  }
+}
+
+// Events
+function setupEvents() {
+  $("signup-form")?.addEventListener("submit", signUp);
+  $("login-form")?.addEventListener("submit", login);
+
+  $("logout")?.addEventListener("click", logout);
+  $("forgot-password")?.addEventListener("click", resetPassword);
+
+  $("show-login")?.addEventListener("click", () => showAuthTab("login"));
+  $("show-signup")?.addEventListener("click", () => showAuthTab("signup"));
+
+  $("language-select")?.addEventListener("change", applyLanguage);
+
+  $("create-plot")?.addEventListener("click", createPlot);
+  $("save-plan")?.addEventListener("click", savePlan);
+  $("undo-drawing")?.addEventListener("click", undoDrawing);
+
+  $("draw-wall")?.addEventListener("click", () => chooseTool("wall"));
+  $("draw-door")?.addEventListener("click", () => chooseTool("door"));
+  $("draw-window")?.addEventListener("click", () => chooseTool("window"));
+  $("draw-room")?.addEventListener("click", () => chooseTool("room"));
+
+  window.addEventListener("resize", resizeCanvas);
+}
+
+// Start app
+async function startApp() {
+  setupEvents();
+  applyLanguage();
+  setupCanvas();
+
+  const { data, error } = await supabase.auth.getSession();
+
+  if (error) {
+    showMessage(error.message, true);
+    return;
+  }
+
+  currentUser = data.session?.user || null;
+  updateUserScreen();
+
+  if (currentUser) loadPlan();
+
+  supabase.auth.onAuthStateChange((_event, session) => {
+    currentUser = session?.user || null;
+    updateUserScreen();
+
+    if (currentUser) loadPlan();
+    else {
+      drawings = [];
+      redraw();
+    }
+  });
+}
+
+startApp();
