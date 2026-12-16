@@ -4,163 +4,218 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#172554">
+  <meta name="theme-color" content="#176b50">
   <title>Easy House Planner</title>
   <link rel="stylesheet" href="/style.css">
-  <style>
-    .brand {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 15px;
-      margin: 25px auto;
-    }
-    .brand img {
-      width: 90px;
-      height: 90px;
-      object-fit: cover;
-      border-radius: 15px;
-    }
-    .brand h1 {
-      margin: 0;
-      font-size: 23px;
-    }
-    .brand p {
-      margin-top: 6px;
-    }
-    [hidden] {
-      display: none !important;
-    }
-  </style>
 </head>
 
 <body>
   <main class="shell">
 
-    <header class="brand">
+    <header class="app-header">
       <img
         src="/file_0000000015bc8208946b08b8149128fb.png"
-        alt="Easy House Planner Logo"
+        alt="Easy House Planner"
+        style="width:90px;height:90px;object-fit:cover;border-radius:15px;"
       >
-      <div>
-        <h1>Easy House Planner</h1>
-        <p>तुमच्या स्वप्नातील घराचा अचूक नकाशा तयार करा</p>
-      </div>
+      <h1>Easy House Planner</h1>
+      <p data-i18n="planner">घराचा नकाशा तयार करा</p>
+
+      <label for="language-select">भाषा / Language</label>
+      <select id="language-select">
+        <option value="mr">मराठी</option>
+        <option value="hi">हिंदी</option>
+        <option value="en">English</option>
+      </select>
     </header>
 
-    <section id="auth-card" class="card">
+    <p id="message" role="status"></p>
 
-      <div class="tabs">
-        <button id="show-login" class="tab active" type="button">
-          Login
+    <!-- Login and Signup -->
+    <section id="auth-card" class="card auth-card">
+
+      <div class="auth-tabs">
+        <button type="button" id="show-login" data-i18n="login">
+          लॉगिन
         </button>
 
-        <button id="show-signup" class="tab" type="button">
-          नवीन खाते
+        <button type="button" id="show-signup" data-i18n="signup">
+          नवीन खाते तयार करा
         </button>
       </div>
 
       <form id="login-form">
-        <h2>पुन्हा स्वागत आहे!</h2>
+        <h2 data-i18n="login">लॉगिन</h2>
 
-        <label for="login-email">Gmail / Email</label>
+        <label for="login-email" data-i18n="email">ईमेल</label>
         <input
           id="login-email"
           type="email"
-          placeholder="तुमचा Email टाका"
           autocomplete="email"
           required
         >
 
-        <label for="login-password">Password</label>
+        <label for="login-password" data-i18n="password">पासवर्ड</label>
         <input
           id="login-password"
           type="password"
-          placeholder="Password टाका"
           autocomplete="current-password"
           required
         >
 
-        <button class="primary" type="submit">
-          Login करा
+        <button id="login-button" type="submit" data-i18n="loginButton">
+          लॉगिन करा
         </button>
 
-        <button
-          id="forgot-password"
-          class="link-button"
-          type="button"
-        >
-          Password विसरलात?
+        <button id="forgot-password" type="button" data-i18n="forgot">
+          पासवर्ड विसरलात?
         </button>
       </form>
 
       <form id="signup-form" hidden>
-        <h2>नवीन खाते तयार करा</h2>
+        <h2 data-i18n="signup">नवीन खाते तयार करा</h2>
 
-        <label for="signup-name">पूर्ण नाव</label>
+        <label for="signup-name" data-i18n="name">पूर्ण नाव</label>
         <input
           id="signup-name"
           type="text"
-          placeholder="तुमचे नाव"
           autocomplete="name"
-          required
         >
 
-        <label for="signup-email">Gmail / Email</label>
+        <label for="signup-email" data-i18n="email">ईमेल</label>
         <input
           id="signup-email"
           type="email"
-          placeholder="तुमचा Email टाका"
           autocomplete="email"
           required
         >
 
-        <label for="signup-password">Password</label>
+        <label for="signup-password" data-i18n="password">पासवर्ड</label>
         <input
           id="signup-password"
           type="password"
-          placeholder="किमान 8 अक्षरे"
-          minlength="8"
           autocomplete="new-password"
+          minlength="6"
           required
         >
 
-        <button class="primary" type="submit">
+        <button id="signup-button" type="submit" data-i18n="signupButton">
           खाते तयार करा
         </button>
       </form>
-
-      <div
-        id="message"
-        class="message"
-        role="status"
-        aria-live="polite"
-      ></div>
-
-      <p class="legal">
-        Easy House Planner वापरण्यासाठी तुमचे खाते तयार करा.
-      </p>
-
     </section>
 
-    <section id="user-card" class="card" hidden>
-      <h2>स्वागत आहे!</h2>
-
-      <p id="user-email" class="user-email"></p>
-
-      <p>
-        तुमचे खाते यशस्वीपणे जोडले गेले आहे.
-      </p>
-
-      <button id="logout" class="primary" type="button">
-        Logout
+    <!-- Logged in user -->
+    <section id="user-card" class="card user-card" hidden>
+      <p>लॉगिन केलेले खाते:</p>
+      <strong id="user-email"></strong>
+      <button id="logout" type="button" data-i18n="logout">
+        बाहेर पडा
       </button>
     </section>
 
+    <!-- Planner -->
+    <section id="planner" class="dashboard">
+
+      <div class="card">
+        <h2 data-i18n="planner">घराचा नकाशा तयार करा</h2>
+
+        <h3>प्लॉटची मापे</h3>
+
+        <div class="measurement-grid">
+          <div>
+            <label for="plot-front" data-i18n="front">समोरील रुंदी (फूट)</label>
+            <input id="plot-front" type="number" min="0.1" step="0.1" placeholder="उदा. 20">
+          </div>
+
+          <div>
+            <label for="plot-back" data-i18n="back">मागील रुंदी (फूट)</label>
+            <input id="plot-back" type="number" min="0.1" step="0.1" placeholder="उदा. 18">
+          </div>
+
+          <div>
+            <label for="plot-left" data-i18n="left">डावी बाजू (फूट)</label>
+            <input id="plot-left" type="number" min="0.1" step="0.1" placeholder="उदा. 40">
+          </div>
+
+          <div>
+            <label for="plot-right" data-i18n="right">उजवी बाजू (फूट)</label>
+            <input id="plot-right" type="number" min="0.1" step="0.1" placeholder="उदा. 40">
+          </div>
+        </div>
+
+        <div>
+          <label for="plot-shape" data-i18n="shape">प्लॉटचा आकार</label>
+          <select id="plot-shape">
+            <option value="rectangle">आयताकृती</option>
+            <option value="irregular">अनियमित</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="road-side" data-i18n="road">रस्ता कोणत्या बाजूला?</label>
+          <select id="road-side">
+            <option value="front">समोर</option>
+            <option value="back">मागे</option>
+            <option value="left">डावीकडे</option>
+            <option value="right">उजवीकडे</option>
+          </select>
+        </div>
+
+        <p class="measurement-note" data-i18n="message">
+          कृपया माहिती भरा.
+        </p>
+
+        <button id="create-plot" type="button" data-i18n="createPlot">
+          प्लॉट तयार करा
+        </button>
+      </div>
+
+      <!-- Drawing area -->
+      <div class="card">
+        <h2 data-i18n="drawing">नकाशा काढा</h2>
+
+        <div class="drawing-tools">
+          <button type="button" id="draw-wall" class="tool-button active">
+            भिंत
+          </button>
+
+          <button type="button" id="draw-door" class="tool-button">
+            दरवाजा
+          </button>
+
+          <button type="button" id="draw-window" class="tool-button">
+            खिडकी
+          </button>
+
+          <button type="button" id="draw-room" class="tool-button">
+            खोली
+          </button>
+        </div>
+
+        <div class="canvas-container">
+          <canvas id="plan-canvas"></canvas>
+        </div>
+
+        <div class="drawing-actions">
+          <button type="button" id="undo-drawing" data-i18n="undo">
+            मागील कृती रद्द करा
+          </button>
+
+          <button type="button" id="save-plan" data-i18n="save">
+            नकाशा जतन करा
+          </button>
+        </div>
+
+        <p>
+          सूचना: सध्या हे प्राथमिक रेखाटन आहे. अचूक बांधकाम मापांचा CAD नकाशा नाही.
+        </p>
+      </div>
+
+    </section>
+
     <footer>
-      <p>Easy House Planner</p>
-      <p>मराठी | हिंदी | English</p>
-      <p>तुमच्या स्वप्नातील घराचा नकाशा!</p>
+      <p>Easy House Planner – सोप्या पद्धतीने घराचा नकाशा</p>
     </footer>
 
   </main>
