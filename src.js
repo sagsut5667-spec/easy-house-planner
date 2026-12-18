@@ -588,4 +588,219 @@ async function verifyOtp() {
   if (error) return showMessage(error.message, true);
   currentUser = data.user;
   updateUserScreen();
+}// My maps
+async function refreshMaps() {
+  const select = $("maps-select");
+  if (!select) return;
+
+  const { data } = await supabase
+    .from("projects")
+    .select("id, title, updated_at")
+    .order("updated_at", { ascending: false });
+
+  select.innerHTML = "";
+  (data || []).forEach((p, i) => {
+    const o = document.createElement("option");
+    o.value = p.id;
+    o.textContent = `${p.title || "नकाशा"} ${i + 1} – ${new Date(
+      p.updated_at
+    ).toLocaleDateString()}`;
+    select.appendChild(o);
+  });
+
+  const { data: c } = await supabase
+    .from("download_credits")
+    .select("credits")
+    .maybeSingle();
+  $("credits-label").textContent = `डाउनलोड शिल्लक: ${c?.credits ?? 0}`;
+
+  loadAdminPanel();
 }
+
+async function openSelectedMap() {
+  const id = $("maps-select").value;
+  if (!id) return;
+
+  const { data, error } = await supabase
+    .from("projects")
+    .select("id, plan_data")
+    .eq("id", id)
+    .single();
+  if (error) return showMessage(error.message, true);
+
+  currentProjectId = data.id;
+  drawings = data.plan_data?.drawings || [];
+  redraw();
+}
+
+// Download (limit checked on the server)
+async function downloadPng() {
+  if (!currentProjectId) return showMessage("आधी नकाशा जतन करा.", true);
+
+  try {
+    const r = await api("/api/download", { projectId: currentProjectId });
+    drawings = r.plan?.drawings || [];
+    redraw();
+    canvas.toBlob((blob) => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "house-plan.png";
+      a.click();
+    });
+    showMessage(`डाउनलोड झाला. शिल्लक: ${r.creditsLeft}`);
+    refreshMaps();
+  } catch (e) {
+    showMessage(e.message, true);
+  }
+}
+
+// Payment by UPI QR + manual approval
+function box(id) {
+  let el = $(id);
+  if (!el) {
+    el = document.createElement("div");
+    el.id = id;
+    $("user-card").appendChild(el);
+  }
+  return el;
+}
+
+async function buyCredits() {
+  try {
+    const q = await api("/api/qr");
+    box("pay-box").innerHTML = `<p>₹${q.amount / 100} भरा (${
+      q.credits
+    } डाउनलोड). पैसे भरल्यावर १२ अंकी UTR / Ref No. टाका.</p>
+      <img src="${q.url}" alt="UPI QR" style="max-width:260px;width:100%">
+      <input id="utr-input" placeholder="UTR (१२ अंक)" inputmode="numeric" maxlength="12">
+      <button id="submit-utr" type="button">UTR सादर करा</button>`;
+    $("submit-utr").onclick = submitUtr;
+  } catch (e) {
+    showMessage(e.message, true);
+  }
+}
+
+async function submitUtr() {
+  try {
+    await api("/api/submit-utr", { utr: $("utr-input").value });
+    box("pay-box").textContent =
+      "UTR मिळाला. मंजुरी झाल्यावर डाउनलोड मिळतील.";
+  } catch (e) {
+    showMessage(e.message, true);
+  }
+}
+
+// Owner only: pending payments (others get 403 and see nothing)
+async function loadAdminPanel() {
+  try {
+    const { items } = await api("/api/admin-payments", { action: "list" });
+    const el = box("admin-box");
+    el.innerHTML = `<h4>प्रलंबित पेमेंट (${items.length})</h4>`;
+    items.forEach((p) => {
+      const row = document.createElement("div");
+      row.textContent = `UTR ${p.utr} – ₹${p.amount_paise / 100} `;
+      ["approve", "reject"].forEach((action) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = action === "approve" ? "मंजूर" : "नाकारा";
+        b.onclick = async () => {
+          await api("/api/admin-payments", { action, id: p.id });
+          loadAdminPanel();
+        };
+        row.appendChild(b);
+      });
+      el.appendChild(row);
+    });
+  } catch {
+    const old = $("admin-box");
+    if (old) old.innerHTML = "";
+  }
+}
+
+function injectExtras() {
+  const auth = $("auth-card");
+  const user = $("user-card");
+  if (!auth || !user || $("maps-select")) return;
+
+  auth.insertAdjacentHTML(
+    "beforeend",
+    `<div><input id="phone-input" placeholder="+91 मोबाइल नंबर" inputmode="tel">
+     <button id="send-otp" type="button">OTP पाठवा</button>
+     <input id="otp-input" placeholder="OTP" inputmode="numeric">
+     <button id="verify-otp" type="button">OTP तपासा</button></div>`
+  );
+
+  user.insertAdjacentHTML(
+    "beforeend",
+    `<div><select id="maps-select"></select>
+     <button id="open-map" type="button">नकाशा उघडा</button>
+     <p id="credits-label"></p>
+     <button id="buy-credits" type="button">डाउनलोड खरेदी करा</button>
+     <button id="download-png" type="button">नकाशा डाउनलोड करा</button></div>`
+  );
+
+  $("send-otp").onclick = sendOtp;
+  $("verify-otp").onclick = verifyOtp;
+  $("open-map").onclick = openSelectedMap;
+  $("buy-credits").onclick = buyCredits;
+  $("download-png").onclick = downloadPng;
+}
+
+// Events
+function setupEvents() {
+  $("signup-form")?.addEventListener("submit", signUp);
+  $("login-form")?.addEventListener("submit", login);
+
+  $("logout")?.addEventListener("click", logout);
+  $("forgot-password")?.addEventListener("click", resetPassword);
+
+  $("show-login")?.addEventListener("click", () => showAuthTab("login"));
+  $("show-signup")?.addEventListener("click", () => showAuthTab("signup"));
+
+  $("language-select")?.addEventListener("change", applyLanguage);
+
+  $("create-plot")?.addEventListener("click", createPlot);
+  $("save-plan")?.addEventListener("click", savePlan);
+  $("undo-drawing")?.addEventListener("click", undoDrawing);
+
+  $("draw-wall")?.addEventListener("click", () => chooseTool("wall"));
+  $("draw-door")?.addEventListener("click", () => chooseTool("door"));
+  $("draw-window")?.addEventListener("click", () => chooseTool("window"));
+  $("draw-room")?.addEventListener("click", () => chooseTool("room"));
+
+  window.addEventListener("resize", resizeCanvas);
+}
+
+// Start app
+async function startApp() {
+  setupEvents();
+  applyLanguage();
+  setupCanvas();
+  injectExtras();
+
+  const { data, error } = await supabase.auth.getSession();
+
+  if (error) {
+    showMessage(error.message, true);
+    return;
+  }
+
+  currentUser = data.session?.user || null;
+  updateUserScreen();
+
+  if (currentUser) loadPlan();
+
+  supabase.auth.onAuthStateChange((_event, session) => {
+    currentUser = session?.user || null;
+    updateUserScreen();
+
+    if (currentUser) loadPlan();
+    else {
+      currentProjectId = null;
+      drawings = [];
+      redraw();
+    }
+  });
+}
+
+startApp();
