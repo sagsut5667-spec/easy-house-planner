@@ -424,4 +424,168 @@ function undoDrawing() {
 
   drawings = undoStack.pop();
   redraw();
+}// Create plot outline
+function createPlot() {
+  if (!currentUser) {
+    showMessage("नकाशा तयार करण्यासाठी आधी लॉगिन करा.", true);
+    return;
+  }
+
+  const front = Number($("plot-front")?.value);
+  const back = Number($("plot-back")?.value);
+  const left = Number($("plot-left")?.value);
+  const right = Number($("plot-right")?.value);
+
+  if (![front, back, left, right].every((value) => value > 0)) {
+    showMessage("प्लॉटची चारही मापे योग्य भरा.", true);
+    return;
+  }
+
+  if (!canvas || !ctx) setupCanvas();
+
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+
+  const scale = Math.min(
+    (width - 60) / Math.max(front, back),
+    (height - 60) / Math.max(left, right)
+  );
+
+  const topWidth = front * scale;
+  const bottomWidth = back * scale;
+  const sideHeight = Math.min(left, right) * scale;
+
+  const center = width / 2;
+
+  undoStack.push([...drawings]);
+
+  drawings = [
+    {
+      tool: "wall",
+      x1: center - topWidth / 2,
+      y1: 30,
+      x2: center + topWidth / 2,
+      y2: 30
+    },
+    {
+      tool: "wall",
+      x1: center - bottomWidth / 2,
+      y1: 30 + sideHeight,
+      x2: center + bottomWidth / 2,
+      y2: 30 + sideHeight
+    },
+    {
+      tool: "wall",
+      x1: center - topWidth / 2,
+      y1: 30,
+      x2: center - bottomWidth / 2,
+      y2: 30 + sideHeight
+    },
+    {
+      tool: "wall",
+      x1: center + topWidth / 2,
+      y1: 30,
+      x2: center + bottomWidth / 2,
+      y2: 30 + sideHeight
+    }
+  ];
+
+  redraw();
+  showMessage("प्लॉटचा प्राथमिक आराखडा तयार झाला.");
+}
+
+// Save to Supabase (RLS: only own maps)
+async function savePlan() {
+  if (!currentUser) {
+    showMessage("आधी लॉगिन करा.", true);
+    return;
+  }
+
+  const plan_data = { drawings };
+  const updated_at = new Date().toISOString();
+
+  const query = currentProjectId
+    ? supabase
+        .from("projects")
+        .update({ plan_data, updated_at })
+        .eq("id", currentProjectId)
+    : supabase
+        .from("projects")
+        .insert({ user_id: currentUser.id, plan_data });
+
+  const { data, error } = await query.select("id").single();
+
+  if (error) {
+    showMessage(error.message, true);
+    return;
+  }
+
+  currentProjectId = data.id;
+  showMessage("नकाशा सुरक्षितपणे जतन झाला.");
+  refreshMaps();
+}
+
+async function loadPlan() {
+  if (!currentUser) return;
+
+  const { data, error } = await supabase
+    .from("projects")
+    .select("id, plan_data")
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    showMessage("जतन केलेला नकाशा उघडता आला नाही.", true);
+    return;
+  }
+
+  if (data) {
+    currentProjectId = data.id;
+    drawings = Array.isArray(data.plan_data?.drawings)
+      ? data.plan_data.drawings
+      : [];
+    redraw();
+  }
+}
+
+// Server API helper
+async function api(path, body = {}) {
+  const {
+    data: { session }
+  } = await supabase.auth.getSession();
+  if (!session) throw new Error("आधी लॉगिन करा.");
+
+  const r = await fetch(path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${session.access_token}`
+    },
+    body: JSON.stringify(body)
+  });
+
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "त्रुटी आली.");
+  return j;
+}
+
+// SMS login (SMS gateway keys stay in Supabase dashboard)
+async function sendOtp() {
+  const phone = $("phone-input").value.trim();
+  const { error } = await supabase.auth.signInWithOtp({ phone });
+  showMessage(error ? error.message : "OTP पाठवला आहे.", !!error);
+}
+
+async function verifyOtp() {
+  const phone = $("phone-input").value.trim();
+  const token = $("otp-input").value.trim();
+  const { data, error } = await supabase.auth.verifyOtp({
+    phone,
+    token,
+    type: "sms"
+  });
+  if (error) return showMessage(error.message, true);
+  currentUser = data.user;
+  updateUserScreen();
 }
