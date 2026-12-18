@@ -239,4 +239,189 @@ function updateUserScreen() {
   if (userCard) userCard.hidden = !currentUser;
   if (userEmail && currentUser) userEmail.textContent = currentUser.email;
 
-  if (currentU
+    if (currentUser) refreshMaps();
+}
+
+// Authentication tabs
+function showAuthTab(tab) {
+  const loginForm = $("login-form");
+  const signupForm = $("signup-form");
+
+  if (loginForm) loginForm.hidden = tab !== "login";
+  if (signupForm) signupForm.hidden = tab !== "signup";
+}
+
+// Drawing
+function setupCanvas() {
+  canvas = $("plan-canvas");
+  if (!canvas) return;
+
+  ctx = canvas.getContext("2d");
+  resizeCanvas();
+
+  canvas.addEventListener("pointerdown", startDrawing);
+  canvas.addEventListener("pointerup", stopDrawing);
+  canvas.addEventListener("pointercancel", stopDrawing);
+  canvas.addEventListener("pointermove", drawOnCanvas);
+}
+
+function resizeCanvas() {
+  if (!canvas || !ctx) return;
+
+  const rect = canvas.getBoundingClientRect();
+  const ratio = window.devicePixelRatio || 1;
+
+  canvas.width = rect.width * ratio;
+  canvas.height = rect.height * ratio;
+
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  redraw();
+}
+
+let isDrawing = false;
+let startPoint = null;
+
+function getCanvasPoint(event) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: event.clientX - rect.left,
+    y: event.clientY - rect.top
+  };
+}
+
+function startDrawing(event) {
+  if (!currentUser || !canvas) return;
+
+  isDrawing = true;
+  startPoint = getCanvasPoint(event);
+  canvas.setPointerCapture(event.pointerId);
+}
+
+function stopDrawing(event) {
+  if (!isDrawing || !canvas) return;
+
+  const endPoint = getCanvasPoint(event);
+
+  if (startPoint) {
+    undoStack.push([...drawings]);
+
+    drawings.push({
+      tool: currentTool,
+      x1: startPoint.x,
+      y1: startPoint.y,
+      x2: endPoint.x,
+      y2: endPoint.y
+    });
+  }
+
+  isDrawing = false;
+  startPoint = null;
+  redraw();
+}
+
+function drawOnCanvas(event) {
+  if (!isDrawing || !startPoint) return;
+
+  const point = getCanvasPoint(event);
+  redraw();
+
+  ctx.save();
+  ctx.strokeStyle = "#1976d2";
+  ctx.lineWidth = 3;
+
+  ctx.beginPath();
+
+  if (currentTool === "wall") {
+    ctx.moveTo(startPoint.x, startPoint.y);
+    ctx.lineTo(point.x, point.y);
+  } else if (currentTool === "door") {
+    ctx.arc(startPoint.x, startPoint.y, 18, 0, Math.PI / 2);
+  } else if (currentTool === "window") {
+    ctx.moveTo(startPoint.x, startPoint.y);
+    ctx.lineTo(point.x, point.y);
+    ctx.moveTo(startPoint.x, startPoint.y + 5);
+    ctx.lineTo(point.x, point.y + 5);
+  } else {
+    ctx.rect(
+      startPoint.x,
+      startPoint.y,
+      point.x - startPoint.x,
+      point.y - startPoint.y
+    );
+  }
+
+  ctx.stroke();
+  ctx.restore();
+}
+
+function redraw() {
+  if (!ctx || !canvas) return;
+
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+
+  ctx.clearRect(0, 0, width, height);
+
+  ctx.strokeStyle = "#dddddd";
+  ctx.lineWidth = 1;
+
+  for (let x = 0; x < width; x += 20) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, height);
+    ctx.stroke();
+  }
+
+  for (let y = 0; y < height; y += 20) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+
+  drawings.forEach((item) => {
+    ctx.strokeStyle = "#202020";
+    ctx.lineWidth = item.tool === "wall" ? 4 : 2;
+    ctx.beginPath();
+
+    if (item.tool === "wall") {
+      ctx.moveTo(item.x1, item.y1);
+      ctx.lineTo(item.x2, item.y2);
+    } else if (item.tool === "door") {
+      ctx.arc(item.x1, item.y1, 18, 0, Math.PI / 2);
+    } else if (item.tool === "window") {
+      ctx.moveTo(item.x1, item.y1);
+      ctx.lineTo(item.x2, item.y2);
+      ctx.moveTo(item.x1, item.y1 + 5);
+      ctx.lineTo(item.x2, item.y2 + 5);
+    } else {
+      ctx.rect(
+        item.x1,
+        item.y1,
+        item.x2 - item.x1,
+        item.y2 - item.y1
+      );
+    }
+
+    ctx.stroke();
+  });
+}
+
+function chooseTool(tool) {
+  currentTool = tool;
+
+  document.querySelectorAll(".tool-button").forEach((button) => {
+    button.classList.remove("active");
+  });
+
+  const selected = $(`draw-${tool}`);
+  if (selected) selected.classList.add("active");
+}
+
+function undoDrawing() {
+  if (!undoStack.length) return;
+
+  drawings = undoStack.pop();
+  redraw();
+}
