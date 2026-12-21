@@ -239,6 +239,13 @@ function updateUserScreen() {
   if (userCard) userCard.hidden = !currentUser;
   if (userEmail && currentUser) userEmail.textContent = currentUser.email;
 
+  const planner = $("planner");
+  if (planner) {
+    const wasHidden = planner.hidden;
+    planner.hidden = !currentUser;
+    if (currentUser && wasHidden) setTimeout(resizeCanvas, 50);
+  }
+
     if (currentUser) refreshMaps();
 }
 
@@ -278,21 +285,83 @@ function resizeCanvas() {
   redraw();
 }
 
+// ===== Drawing: real feet, AutoCAD-style but simple =====
+const PLAN_VERSION = 2;
+const SNAP = 0.25; // फूट = 3 इंच
+const ORIGIN = { x: 30, y: 30 };
+let pxPerFt = 15;
+let orthoOn = true;
 let isDrawing = false;
 let startPoint = null;
 
-function getCanvasPoint(event) {
-  const rect = canvas.getBoundingClientRect();
+// opts: [मूल्य, नाव]. wall/foundation/door/window = फूट, column/beam = इंच (रुंदी, खोली), footing = फूट
+const TOOL_SIZES = {
+  wall: { label: "भिंत जाडी", def: 2, opts: [[0.375, '4.5"'], [0.5, '6"'], [0.75, '9"']] },
+  door: { label: "दरवाजा", def: 1, opts: [[2.5, "2.5'"], [3, "3'"], [3.5, "3.5'"]] },
+  window: { label: "खिडकी", def: 1, opts: [[3, "3'"], [4, "4'"], [5, "5'"]] },
+  room: { label: "खोली", def: 0, opts: [[0, "आकारानुसार"]] },
+  column: { label: "कॉलम (इंच)", def: 1, opts: [[[9, 9], "9x9"], [[9, 12], "9x12"], [[12, 12], "12x12"], [[12, 15], "12x15"]] },
+  beam: { label: "बीम (इंच)", def: 0, opts: [[[9, 12], "9x12"], [[9, 15], "9x15"], [[9, 18], "9x18"]] },
+  footing: { label: "फुटिंग (फूट)", def: 1, opts: [[[3, 3], "3x3"], [[4, 4], "4x4"], [[5, 5], "5x5"], [[6, 6], "6x6"]] },
+  foundation: { label: "फाउंडेशन रुंदी", def: 1, opts: [[1.5, "1.5'"], [2, "2'"], [3, "3'"]] }
+};
 
+const snap = (v) => Math.round(v / SNAP) * SNAP;
+const toPx = (x, y) => ({ x: ORIGIN.x + x * pxPerFt, y: ORIGIN.y + y * pxPerFt });
+
+function fmt(ft) {
+  const t = Math.round(ft * 4) * 3; // जवळच्या 3 इंचांपर्यंत
+  const f = Math.floor(t / 12);
+  const i = t % 12;
+  return i ? `${f}'${i}"` : `${f}'`;
+}
+
+function currentSize() {
+  const cfg = TOOL_SIZES[currentTool];
+  const idx = Number($("size-select")?.value ?? cfg.def);
+  return (cfg.opts[idx] || cfg.opts[cfg.def])[0];
+}
+
+function getCanvasPoint(event) {
+  const r = canvas.getBoundingClientRect();
   return {
-    x: event.clientX - rect.left,
-    y: event.clientY - rect.top
+    x: snap((event.clientX - r.left - ORIGIN.x) / pxPerFt),
+    y: snap((event.clientY - r.top - ORIGIN.y) / pxPerFt)
   };
+}
+
+function endPoint(a, raw, tool, size) {
+  let vx = raw.x - a.x;
+  let vy = raw.y - a.y;
+  if (tool === "room") return { x: a.x + vx, y: a.y + vy };
+  if (orthoOn) {
+    if (Math.abs(vx) >= Math.abs(vy)) vy = 0;
+    else vx = 0;
+  }
+  const fixed = tool === "door" || tool === "window" ? size : Number($("exact-length")?.value) || 0;
+  let len = Math.hypot(vx, vy);
+  if (!len) {
+    if (!fixed) return a;
+    vx = 1;
+    len = 1;
+  }
+  const k = fixed ? fixed / len : 1;
+  return { x: a.x + vx * k, y: a.y + vy * k };
+}
+
+function buildItem(a, raw) {
+  const tool = currentTool;
+  const size = currentSize();
+  if (tool === "column" || tool === "footing") {
+    return { tool, x1: a.x, y1: a.y, x2: a.x, y2: a.y, size };
+  }
+  const b = endPoint(a, raw, tool, size);
+  if (Math.hypot(b.x - a.x, b.y - a.y) < SNAP) return null;
+  return { tool, x1: a.x, y1: a.y, x2: b.x, y2: b.y, size };
 }
 
 function startDrawing(event) {
   if (!currentUser || !canvas) return;
-
   isDrawing = true;
   startPoint = getCanvasPoint(event);
   canvas.setPointerCapture(event.pointerId);
@@ -300,198 +369,261 @@ function startDrawing(event) {
 
 function stopDrawing(event) {
   if (!isDrawing || !canvas) return;
-
-  const endPoint = getCanvasPoint(event);
-
-  if (startPoint) {
+  const item = startPoint ? buildItem(startPoint, getCanvasPoint(event)) : null;
+  if (item) {
     undoStack.push([...drawings]);
-
-    drawings.push({
-      tool: currentTool,
-      x1: startPoint.x,
-      y1: startPoint.y,
-      x2: endPoint.x,
-      y2: endPoint.y
-    });
+    drawings.push(item);
   }
-
   isDrawing = false;
   startPoint = null;
   redraw();
+  updateSummary();
 }
 
 function drawOnCanvas(event) {
   if (!isDrawing || !startPoint) return;
-
-  const point = getCanvasPoint(event);
   redraw();
+  const item = buildItem(startPoint, getCanvasPoint(event));
+  if (item) drawItem(item, true);
+}
 
-  ctx.save();
-  ctx.strokeStyle = "#1976d2";
-  ctx.lineWidth = 3;
-
+function lineBetween(a, b) {
   ctx.beginPath();
-
-  if (currentTool === "wall") {
-    ctx.moveTo(startPoint.x, startPoint.y);
-    ctx.lineTo(point.x, point.y);
-  } else if (currentTool === "door") {
-    ctx.arc(startPoint.x, startPoint.y, 18, 0, Math.PI / 2);
-  } else if (currentTool === "window") {
-    ctx.moveTo(startPoint.x, startPoint.y);
-    ctx.lineTo(point.x, point.y);
-    ctx.moveTo(startPoint.x, startPoint.y + 5);
-    ctx.lineTo(point.x, point.y + 5);
-  } else {
-    ctx.rect(
-      startPoint.x,
-      startPoint.y,
-      point.x - startPoint.x,
-      point.y - startPoint.y
-    );
-  }
-
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
   ctx.stroke();
+}
+
+function label(x, y, text) {
+  ctx.save();
+  ctx.font = "11px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#fff";
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = "#222";
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+function drawItem(it, preview) {
+  const a = toPx(it.x1, it.y1);
+  const b = toPx(it.x2, it.y2);
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const len = Math.hypot(it.x2 - it.x1, it.y2 - it.y1);
+  const blue = "#1976d2";
+  ctx.save();
+  ctx.setLineDash([]);
+
+  if (it.tool === "wall") {
+    ctx.strokeStyle = preview ? blue : "#202020";
+    ctx.lineWidth = Math.max(2, it.size * pxPerFt);
+    lineBetween(a, b);
+    label(mid.x, mid.y - 12, fmt(len));
+  } else if (it.tool === "foundation") {
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = preview ? blue : "#8d6e63";
+    ctx.lineWidth = Math.max(2, it.size * pxPerFt);
+    lineBetween(a, b);
+    ctx.globalAlpha = 1;
+    label(mid.x, mid.y - 12, `${fmt(len)} (F ${fmt(it.size)})`);
+  } else if (it.tool === "beam") {
+    ctx.setLineDash([7, 4]);
+    ctx.strokeStyle = preview ? blue : "#1565c0";
+    ctx.lineWidth = 2;
+    lineBetween(a, b);
+    label(mid.x, mid.y - 12, `${fmt(len)} (${it.size[0]}x${it.size[1]})`);
+  } else if (it.tool === "plot") {
+    ctx.setLineDash([10, 5]);
+    ctx.strokeStyle = "#555";
+    ctx.lineWidth = 2;
+    lineBetween(a, b);
+    label(mid.x, mid.y - 12, it.text || fmt(len));
+  } else if (it.tool === "door") {
+    const L = Math.hypot(b.x - a.x, b.y - a.y);
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    ctx.strokeStyle = preview ? blue : "#6d4c41";
+    ctx.lineWidth = 2;
+    lineBetween(a, b);
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, L, ang, ang + Math.PI / 2);
+    ctx.stroke();
+    lineBetween(a, { x: a.x + L * Math.cos(ang + Math.PI / 2), y: a.y + L * Math.sin(ang + Math.PI / 2) });
+    label(mid.x, mid.y - 12, fmt(len));
+  } else if (it.tool === "window") {
+    const L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const nx = (-(b.y - a.y) / L) * 3;
+    const ny = ((b.x - a.x) / L) * 3;
+    ctx.strokeStyle = preview ? blue : "#0288d1";
+    ctx.lineWidth = 2;
+    lineBetween({ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny });
+    lineBetween({ x: a.x - nx, y: a.y - ny }, { x: b.x - nx, y: b.y - ny });
+    label(mid.x, mid.y - 12, fmt(len));
+  } else if (it.tool === "room") {
+    ctx.strokeStyle = preview ? blue : "#555";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    label(mid.x, mid.y, `${fmt(Math.abs(it.x2 - it.x1))} x ${fmt(Math.abs(it.y2 - it.y1))}`);
+  } else if (it.tool === "column") {
+    const w = Math.max(6, (it.size[0] / 12) * pxPerFt);
+    const h = Math.max(6, (it.size[1] / 12) * pxPerFt);
+    ctx.fillStyle = preview ? blue : "#d32f2f";
+    ctx.fillRect(a.x - w / 2, a.y - h / 2, w, h);
+    label(a.x, a.y - h / 2 - 8, `${it.size[0]}x${it.size[1]}`);
+  } else if (it.tool === "footing") {
+    const w = it.size[0] * pxPerFt;
+    const h = it.size[1] * pxPerFt;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = preview ? blue : "#2e7d32";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(a.x - w / 2, a.y - h / 2, w, h);
+    label(a.x, a.y + h / 2 + 9, `${it.size[0]}'x${it.size[1]}'`);
+  }
   ctx.restore();
 }
 
 function redraw() {
   if (!ctx || !canvas) return;
-
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
-
-  ctx.clearRect(0, 0, width, height);
-
-  ctx.strokeStyle = "#dddddd";
+  const W = canvas.clientWidth;
+  const H = canvas.clientHeight;
+  ctx.clearRect(0, 0, W, H);
   ctx.lineWidth = 1;
-
-  for (let x = 0; x < width; x += 20) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, height);
-    ctx.stroke();
+  ctx.font = "9px sans-serif";
+  ctx.fillStyle = "#999";
+  for (let i = 0; ORIGIN.x + i * pxPerFt < W; i++) {
+    const x = ORIGIN.x + i * pxPerFt;
+    ctx.strokeStyle = i % 5 === 0 ? "#c4c4c4" : "#ececec";
+    lineBetween({ x, y: 0 }, { x, y: H });
+    if (i % 5 === 0) ctx.fillText(`${i}'`, x + 2, 10);
   }
-
-  for (let y = 0; y < height; y += 20) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(width, y);
-    ctx.stroke();
+  for (let j = 0; ORIGIN.y + j * pxPerFt < H; j++) {
+    const y = ORIGIN.y + j * pxPerFt;
+    ctx.strokeStyle = j % 5 === 0 ? "#c4c4c4" : "#ececec";
+    lineBetween({ x: 0, y }, { x: W, y });
+    if (j % 5 === 0 && j) ctx.fillText(`${j}'`, 2, y - 2);
   }
+  drawings.forEach((it) => drawItem(it, false));
+}
 
-  drawings.forEach((item) => {
-    ctx.strokeStyle = "#202020";
-    ctx.lineWidth = item.tool === "wall" ? 4 : 2;
-    ctx.beginPath();
-
-    if (item.tool === "wall") {
-      ctx.moveTo(item.x1, item.y1);
-      ctx.lineTo(item.x2, item.y2);
-    } else if (item.tool === "door") {
-      ctx.arc(item.x1, item.y1, 18, 0, Math.PI / 2);
-    } else if (item.tool === "window") {
-      ctx.moveTo(item.x1, item.y1);
-      ctx.lineTo(item.x2, item.y2);
-      ctx.moveTo(item.x1, item.y1 + 5);
-      ctx.lineTo(item.x2, item.y2 + 5);
-    } else {
-      ctx.rect(
-        item.x1,
-        item.y1,
-        item.x2 - item.x1,
-        item.y2 - item.y1
-      );
-    }
-
-    ctx.stroke();
-  });
+function fillSizes() {
+  const s = $("size-select");
+  if (!s) return;
+  const cfg = TOOL_SIZES[currentTool];
+  s.innerHTML = cfg.opts.map((o, i) => `<option value="${i}">${cfg.label}: ${o[1]}</option>`).join("");
+  s.value = String(cfg.def);
 }
 
 function chooseTool(tool) {
   currentTool = tool;
-
-  document.querySelectorAll(".tool-button").forEach((button) => {
-    button.classList.remove("active");
-  });
-
-  const selected = $(`draw-${tool}`);
-  if (selected) selected.classList.add("active");
+  document.querySelectorAll(".tool-button").forEach((b) => b.classList.remove("active"));
+  $(`draw-${tool}`)?.classList.add("active");
+  fillSizes();
 }
 
 function undoDrawing() {
   if (!undoStack.length) return;
-
   drawings = undoStack.pop();
   redraw();
-}// Create plot outline
+  updateSummary();
+}
+
+function updateSummary() {
+  const el = $("plan-summary");
+  if (!el) return;
+  const list = (t) => drawings.filter((d) => d.tool === t);
+  const total = (t) => list(t).reduce((s, d) => s + Math.hypot(d.x2 - d.x1, d.y2 - d.y1), 0);
+  el.textContent = `भिंत: ${fmt(total("wall"))} | कॉलम: ${list("column").length} | बीम: ${fmt(total("beam"))} | फुटिंग: ${list("footing").length} | फाउंडेशन: ${fmt(total("foundation"))}`;
+}
+
+function planDrawings(pd) {
+  return pd?.v === PLAN_VERSION && Array.isArray(pd.drawings) ? pd.drawings : [];
+}
+
+function setDrawings(list) {
+  drawings = list;
+  undoStack = [];
+  if (canvas && list.length) {
+    let mx = 1;
+    let my = 1;
+    list.forEach((d) => {
+      mx = Math.max(mx, d.x1, d.x2);
+      my = Math.max(my, d.y1, d.y2);
+    });
+    pxPerFt = Math.max(6, Math.min(40, (canvas.clientWidth - 60) / mx, (canvas.clientHeight - 60) / my));
+  }
+  redraw();
+  updateSummary();
+}
+
+function injectDrawingTools() {
+  if (!canvas || $("size-select")) return;
+  canvas.style.touchAction = "none";
+  const holder = canvas.closest(".canvas-container") || canvas.parentElement;
+  const toolRow = $("draw-room")?.parentElement;
+  [["column", "कॉलम"], ["beam", "बीम"], ["footing", "फुटिंग"], ["foundation", "फाउंडेशन"]].forEach(([tool, name]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.id = `draw-${tool}`;
+    b.className = "tool-button";
+    b.textContent = name;
+    b.onclick = () => chooseTool(tool);
+    toolRow?.appendChild(b);
+  });
+  const bar = document.createElement("div");
+  bar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin:8px 0";
+  bar.innerHTML = `<select id="size-select"></select>
+    <input id="exact-length" type="number" min="0" step="0.25" inputmode="decimal" placeholder="अचूक लांबी (फूट)">
+    <button type="button" id="ortho-btn">सरळ रेषा: चालू</button>
+    <button type="button" id="zoom-out">−</button><button type="button" id="zoom-in">＋</button>`;
+  holder.before(bar);
+  const summary = document.createElement("p");
+  summary.id = "plan-summary";
+  holder.after(summary);
+  $("ortho-btn").onclick = () => {
+    orthoOn = !orthoOn;
+    $("ortho-btn").textContent = `सरळ रेषा: ${orthoOn ? "चालू" : "बंद"}`;
+  };
+  $("zoom-in").onclick = () => { pxPerFt = Math.min(60, pxPerFt * 1.25); redraw(); };
+  $("zoom-out").onclick = () => { pxPerFt = Math.max(5, pxPerFt / 1.25); redraw(); };
+  fillSizes();
+  updateSummary();
+}
+
+// Create plot outline (खऱ्या फुटांत)
 function createPlot() {
   if (!currentUser) {
     showMessage("नकाशा तयार करण्यासाठी आधी लॉगिन करा.", true);
     return;
   }
-
   const front = Number($("plot-front")?.value);
   const back = Number($("plot-back")?.value);
   const left = Number($("plot-left")?.value);
   const right = Number($("plot-right")?.value);
-
-  if (![front, back, left, right].every((value) => value > 0)) {
+  if (![front, back, left, right].every((v) => v > 0)) {
     showMessage("प्लॉटची चारही मापे योग्य भरा.", true);
     return;
   }
-
   if (!canvas || !ctx) setupCanvas();
 
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
-
-  const scale = Math.min(
-    (width - 60) / Math.max(front, back),
-    (height - 60) / Math.max(left, right)
-  );
-
-  const topWidth = front * scale;
-  const bottomWidth = back * scale;
-  const sideHeight = Math.min(left, right) * scale;
-
-  const center = width / 2;
-
-  undoStack.push([...drawings]);
-
-  drawings = [
-    {
-      tool: "wall",
-      x1: center - topWidth / 2,
-      y1: 30,
-      x2: center + topWidth / 2,
-      y2: 30
-    },
-    {
-      tool: "wall",
-      x1: center - bottomWidth / 2,
-      y1: 30 + sideHeight,
-      x2: center + bottomWidth / 2,
-      y2: 30 + sideHeight
-    },
-    {
-      tool: "wall",
-      x1: center - topWidth / 2,
-      y1: 30,
-      x2: center - bottomWidth / 2,
-      y2: 30 + sideHeight
-    },
-    {
-      tool: "wall",
-      x1: center + topWidth / 2,
-      y1: 30,
-      x2: center + bottomWidth / 2,
-      y2: 30 + sideHeight
-    }
+  const H = Math.min(left, right);
+  const cx = Math.max(front, back) / 2;
+  pxPerFt = Math.max(6, Math.min(40, (canvas.clientWidth - 60) / Math.max(front, back), (canvas.clientHeight - 60) / H));
+  const P = [
+    { x: cx - front / 2, y: 0 },
+    { x: cx + front / 2, y: 0 },
+    { x: cx + back / 2, y: H },
+    { x: cx - back / 2, y: H }
   ];
-
+  const names = [fmt(front), fmt(right), fmt(back), fmt(left)];
+  undoStack.push([...drawings]);
+  drawings = P.map((p, i) => {
+    const q = P[(i + 1) % 4];
+    return { tool: "plot", x1: p.x, y1: p.y, x2: q.x, y2: q.y, size: 0, text: names[i] };
+  });
   redraw();
-  showMessage("प्लॉटचा प्राथमिक आराखडा तयार झाला.");
+  updateSummary();
+  showMessage("प्लॉटचा आराखडा तयार झाला. मापे फुटांत आहेत.");
 }
 
 // Save to Supabase (RLS: only own maps)
@@ -501,7 +633,7 @@ async function savePlan() {
     return;
   }
 
-  const plan_data = { drawings };
+  const plan_data = { v: PLAN_VERSION, drawings };
   const updated_at = new Date().toISOString();
 
   const query = currentProjectId
@@ -542,9 +674,7 @@ async function loadPlan() {
 
   if (data) {
     currentProjectId = data.id;
-    drawings = Array.isArray(data.plan_data?.drawings)
-      ? data.plan_data.drawings
-      : [];
+    setDrawings(planDrawings(data.plan_data));
     redraw();
   }
 }
@@ -629,7 +759,7 @@ async function openSelectedMap() {
   if (error) return showMessage(error.message, true);
 
   currentProjectId = data.id;
-  drawings = data.plan_data?.drawings || [];
+  setDrawings(planDrawings(data.plan_data));
   redraw();
 }
 
@@ -639,7 +769,7 @@ async function downloadPng() {
 
   try {
     const r = await api("/api/download", { projectId: currentProjectId });
-    drawings = r.plan?.drawings || [];
+    setDrawings(planDrawings(r.plan));
     redraw();
     canvas.toBlob((blob) => {
       const a = document.createElement("a");
@@ -744,6 +874,19 @@ function injectExtras() {
   $("open-map").onclick = openSelectedMap;
   $("buy-credits").onclick = buyCredits;
   $("download-png").onclick = downloadPng;
+
+  const newMapButton = document.createElement("button");
+  newMapButton.type = "button";
+  newMapButton.textContent = "नवीन नकाशा";
+  newMapButton.onclick = () => {
+    currentProjectId = null;
+    drawings = [];
+    undoStack = [];
+    redraw();
+    showMessage("नवीन रिकामा नकाशा तयार. जतन केल्यावर तो वेगळा नकाशा म्हणून साठेल.");
+  };
+  $("open-map").after(newMapButton);
+  injectDrawingTools();
 }
 
 // Events
