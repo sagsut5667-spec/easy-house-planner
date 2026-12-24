@@ -15,6 +15,10 @@ let currentTool = "wall";
 let drawings = [];
 let canvasOpened = false;
 let autoMade = false;
+let floors = 1;
+let floorNow = 0;
+const onFloor = (d, f = floorNow) => d.fl === undefined || d.fl === f;
+const floorCount = () => drawings.find((d) => d.floors)?.floors || 1;
 let viewOnly = null;
 let closeSheets = () => {};
 let undoStack = [];
@@ -400,6 +404,7 @@ function stopDrawing(event) {
   }
   const item = startPoint && !EDIT_TOOLS[currentTool] ? buildItem(startPoint, getCanvasPoint(event)) : null;
   if (item) {
+    if (floorCount() > 1) { item.fl = floorNow; item.floors = floorCount(); }
     undoStack.push([...drawings]);
     drawings.push(item);
   }
@@ -454,7 +459,7 @@ function pickItem(p) {
   let best = -1;
   let min = 16 / pxPerFt;
   drawings.forEach((d, i) => {
-    if (d.tool === "plot") return;
+    if (["plot", "garden", "pool"].includes(d.tool) || !onFloor(d)) return;
     let dist = segDist(p, { x: d.x1, y: d.y1 }, { x: d.x2, y: d.y2 });
     if (d.tool === "room") {
       const q = turn(p, { x: (d.x1 + d.x2) / 2, y: (d.y1 + d.y2) / 2 }, -(d.ang || 0));
@@ -517,6 +522,7 @@ function lineBetween(a, b) {
 }
 
 function label(x, y, text) {
+  if (hideText) return; // फिकट भागांचे आकडे लपवा
   ctx.save();
   ctx.font = "11px sans-serif";
   ctx.textAlign = "center";
@@ -529,10 +535,42 @@ function label(x, y, text) {
   ctx.restore();
 }
 
+const faded = (it) => viewOnly && it.tool !== "plot" && it.tool !== viewOnly;
+
+let hideText = false;
 function drawItem(it, preview) {
-  if (viewOnly && !preview && it.tool !== "plot" && it.tool !== viewOnly) return;
+  if (!preview && !onFloor(it)) return;
+  // ऑटो नकाशात पाया-बीम फक्त निवडल्यावर दाखवा
+  if (!preview && it.auto && !viewOnly && ["beam", "footing", "foundation"].includes(it.tool)) return;
+  hideText = !preview && !["label", "garden", "pool"].includes(it.tool) && (!!faded(it) || !!(it.auto && !viewOnly));
+  if (it.tool === "garden" || it.tool === "pool") {
+    const p = toPx(it.x1, it.y1);
+    const q = toPx(it.x2, it.y2);
+    ctx.save();
+    ctx.fillStyle = it.tool === "pool" ? "#4fc3f7" : "#a5d6a7";
+    ctx.fillRect(p.x, p.y, q.x - p.x, q.y - p.y);
+    ctx.restore();
+    label((p.x + q.x) / 2, (p.y + q.y) / 2, tr(it.tool === "pool" ? "स्विमिंग पूल" : "गार्डन"));
+    return;
+  }
   if (it.tool === "label") {
     const p = toPx(it.x1, it.y1);
+    if (viewOnly && viewOnly !== "room") return;
+    if (viewOnly === "room") {
+      ctx.save();
+      ctx.fillStyle = "rgba(142,36,170,0.18)";
+      ctx.fillRect(p.x - (it.w / 2) * pxPerFt, p.y - (it.h / 2) * pxPerFt, it.w * pxPerFt, it.h * pxPerFt);
+      ctx.restore();
+    }
+    if (it.name === "जिना") {
+      ctx.save();
+      ctx.strokeStyle = "#616161";
+      for (let i = 0; i <= 10; i++) {
+        const y = p.y - (it.h / 2) * pxPerFt + (it.h * pxPerFt * i) / 10;
+        lineBetween({ x: p.x - (it.w / 4) * pxPerFt, y }, { x: p.x + (it.w / 4) * pxPerFt, y });
+      }
+      ctx.restore();
+    }
     label(p.x, p.y - 7, tr(it.name));
     label(p.x, p.y + 7, it.dim);
     return;
@@ -545,6 +583,7 @@ function drawItem(it, preview) {
   ctx.save();
   ctx.setLineDash([]);
   if (preview) ctx.globalAlpha = 0.6;
+  if (faded(it)) ctx.globalAlpha = 0.12;
   if (it.ang) {
     ctx.translate(mid.x, mid.y);
     ctx.rotate(it.ang);
@@ -565,10 +604,10 @@ function drawItem(it, preview) {
     label(mid.x, mid.y - 12, `${fmt(len)} (F ${fmt(it.size)})`);
   } else if (it.tool === "beam") {
     ctx.strokeStyle = color;
-    ctx.globalAlpha = preview ? 0.35 : 0.55;
+    ctx.globalAlpha = faded(it) ? 0.08 : preview ? 0.35 : 0.55;
     ctx.lineWidth = Math.max(3, (it.size[0] / 12) * pxPerFt);
     lineBetween(a, b);
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = faded(it) ? 0.12 : 1;
     // पट्ट्याच्या कडा आणि तिरप्या रेषा
     const L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     const u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
@@ -761,7 +800,7 @@ function injectDrawingTools() {
     autoAngle = !autoAngle;
     $("ortho-btn").textContent = `कोन: ${autoAngle ? "ऑटो" : "मॅन्युअल"}`;
   };
-  $("zoom-in").onclick = () => { pxPerFt = Math.min(60, pxPerFt * 1.25); redraw(); };
+  $("zoom-in").onclick = () => { pxPerFt = Math.min(200, pxPerFt * 1.5); redraw(); };
   $("zoom-out").onclick = () => { pxPerFt = Math.max(5, pxPerFt / 1.25); redraw(); };
   fillSizes();
   updateSummary();
@@ -1305,8 +1344,9 @@ const RATES = [["brick", "वीट (प्रति नग)"], ["cement", "स�
 
 function estimate(wallHt, colHt) {
   const M = 35.315; // घनफूट प्रति घनमीटर
+  const times = (d) => (d.fl === undefined && d.tool !== "footing" ? floorCount() : 1);
   const sum = (tool, fn) => drawings.filter((d) => d.tool === tool)
-    .reduce((t, d) => t + fn(d, Math.hypot(d.x2 - d.x1, d.y2 - d.y1)), 0);
+    .reduce((t, d) => t + times(d) * fn(d, Math.hypot(d.x2 - d.x1, d.y2 - d.y1)), 0);
   const thick = drawings.find((d) => d.tool === "wall")?.size || 0.75;
   const openings = sum("door", (d, L) => L * 7) + sum("window", (d, L) => L * 4);
   const face = Math.max(0, sum("wall", (d, L) => L * wallHt) - openings);
@@ -1602,7 +1642,7 @@ function renderSizeList() {
   if (!el) return;
   const count = {};
   drawings.forEach((d) => {
-    if (d.tool === "plot" || d.tool === "label") return;
+    if (["plot", "label", "garden", "pool"].includes(d.tool)) return;
     const size = Array.isArray(d.size) ? ` ${d.size[0]}x${d.size[1]}` : "";
     const key = `${d.tool}|${size}`;
     count[key] ??= { n: 0, len: 0 };
@@ -1765,7 +1805,7 @@ function makePlan(box, bands, mirror) {
   const W = box.x2 - box.x1;
   const H = box.y2 - box.y1;
   const need = bands.reduce((t, b) => t + b.min, 0);
-  if (need > H || bands.some((b) => b.rooms.reduce((t, r) => t + r[1], 0) > W)) return null;
+  if (need > H + 0.1 || bands.some((b) => b.rooms.reduce((t, r) => t + r[1], 0) > W)) return null;
   const items = [];
   const rooms = [];
   const cols = new Set();
@@ -1783,7 +1823,7 @@ function makePlan(box, bands, mirror) {
       const width = min + ((W - least) * w) / weight;
       const mx = x + width / 2;
       rooms.push({ name, x: mx, y: y + h / 2, w: width, h });
-      items.push({ tool: "label", name, dim: `${fmt(width)} x ${fmt(h)}`, x1: mx, y1: y + h / 2, x2: mx, y2: y + h / 2 });
+      items.push({ tool: "label", name, dim: `${fmt(width)} x ${fmt(h)}`, x1: mx, y1: y + h / 2, x2: mx, y2: y + h / 2, w: width, h });
       if (k) line("wall", x, y, x, y + h, 0.375);
       const door = name === "दुकान" || name === "पार्किंग" ? 6 : name === "बाथ-WC" || name === "देवघर" ? 2.5 : 3;
       if (name !== "पार्किंग") line("door", mx - door / 2, y, mx + door / 2, y, 0.375);
@@ -1804,6 +1844,20 @@ function makePlan(box, bands, mirror) {
     const [x, cy] = key.split(",").map(Number);
     items.push({ tool: "column", x1: x, y1: cy, x2: x, y2: cy, size: [9, 12], ang: 0 });
   });
+  const points = [...cols].map((k) => k.split(",").map(Number));
+  points.forEach(([x, cy]) => items.push({ tool: "footing", x1: x, y1: cy, x2: x, y2: cy, size: [3, 3], ang: 0 }));
+  [0, 1].forEach((axis) => {
+    const rows = {};
+    points.forEach((p) => (rows[p[1 - axis]] ??= []).push(p));
+    Object.values(rows).forEach((row) => {
+      row.sort((a, b) => a[axis] - b[axis]);
+      // बाहेरील बाजू आणि पट्ट्यांच्या रेषेवर बीम
+      const outer = axis === 1 && row[0][0] !== box.x1 && row[0][0] !== box.x2;
+      if (outer) return;
+      for (let i = 1; i < row.length; i++) line("beam", ...row[i - 1], ...row[i], [9, 12]);
+    });
+  });
+  items.filter((d) => d.tool === "wall" && d.size === 0.75).forEach((d) => line("foundation", d.x1, d.y1, d.x2, d.y2, 1.5));
   return { items, rooms };
 }
 
@@ -1833,6 +1887,8 @@ function vastuScore(plan, box, facing) {
   card.innerHTML = `<h2>ऑटो नकाशा</h2>
     <select id="ap-bhk"><option value="1">1 BHK</option><option value="2">2 BHK</option><option value="3">3 BHK</option></select>
     ${check("bath", "बाथ-WC", true)}${check("god", "देवघर")}${check("stair", "जिना")}${check("parking", "पार्किंग")}${check("shop", "दुकान")}
+    <label>मजले <select id="ap-floors"><option value="1">तळमजला</option><option value="2">G+1</option><option value="3">G+2</option><option value="4">G+3</option></select></label>
+    ${check("garden", "मागे गार्डन")}${check("pool", "स्विमिंग पूल")}
     <label>मोकळी जागा (फूट) <input id="ap-gap" type="number" min="0" value="2"></label>
     <label>रस्त्याची दिशा (वास्तू) <select id="ap-face"><option value="-1">वास्तू नको</option><option value="0">उत्तर</option><option value="1">पूर्व</option><option value="2">दक्षिण</option><option value="3">पश्चिम</option></select></label>
     ${[0, 1, 2].map((n) => `<button type="button" data-option="${n}">पर्याय ${n + 1}</button>`).join(" ")}`;
@@ -1861,6 +1917,15 @@ function vastuScore(plan, box, facing) {
       const box = { x1: full.x1 + gap, x2: full.x2 - gap, y1: full.y1 + gap, y2: full.y2 - gap };
       const o = { bhk: Number($("ap-bhk").value) };
       ["bath", "god", "stair", "parking", "shop"].forEach((k) => { o[k] = $(`ap-${k}`).checked; });
+      floors = Number($("ap-floors").value);
+      if (floors > 1) o.stair = true;
+      const extra = [];
+      // मागील जागा: आधी पूल, त्याच्या पुढे गार्डन
+      [["pool", 12], ["garden", 8]].forEach(([tool, depth]) => {
+        if (!$(`ap-${tool}`).checked) return;
+        extra.push({ tool, x1: box.x1, y1: box.y2 - depth, x2: box.x2, y2: box.y2 });
+        box.y2 -= depth + 1;
+      });
       const plans = [[false, false], [false, true], [true, false], [true, true]]
         .map(([mirror, swap]) => makePlan(box, planBands(o, swap), mirror)).filter(Boolean);
       if (!plans.length) return alert("या प्लॉटमध्ये सर्व खोल्या बसत नाहीत. पर्याय कमी करा.");
@@ -1869,7 +1934,27 @@ function vastuScore(plan, box, facing) {
       if (drawings.some((d) => d.tool !== "plot") && !confirm(tr("सध्याचे रेखाटन बदलायचे? (Undo ने परत मिळेल)"))) return;
       const plan = plans[Number(button.dataset.option) % plans.length];
       undoStack.push([...drawings]);
-      drawings = [...drawings.filter((d) => d.tool === "plot"), ...plan.items];
+      const made = [];
+      plan.items.forEach((d) => { d.auto = true; });
+      const up = { "दुकान": "बेडरूम", "पार्किंग": "बाल्कनी" };
+      plan.items.forEach((d) => {
+        const room = d.tool === "label" ? d : plan.items.find((r) => r.tool === "label" && d.tool === "door" && Math.abs(r.x1 - (d.x1 + d.x2) / 2) < 0.01 && Math.abs(r.y1 - r.h / 2 - d.y1) < 0.01);
+        const changes = floors > 1 && ((d.tool === "label" && up[d.name]) || (d.tool === "door" && room && up[room.name]));
+        if (!changes) return made.push({ ...d, floors });
+        made.push({ ...d, floors, fl: 0 });
+        for (let f = 1; f < floors; f++) {
+          const copy = { ...d, floors, fl: f };
+          if (d.tool === "label") copy.name = up[d.name];
+          else { const m = (d.x1 + d.x2) / 2; copy.x1 = m - 1.5; copy.x2 = m + 1.5; }
+          made.push(copy);
+        }
+      });
+      // पार्किंगला तळमजल्यावर दरवाजा नसतो, वर बाल्कनीला हवा
+      plan.items.filter((r) => r.tool === "label" && r.name === "पार्किंग").forEach((r) => {
+        for (let f = 1; f < floors; f++) made.push({ tool: "door", x1: r.x1 - 1.5, y1: r.y1 - r.h / 2, x2: r.x1 + 1.5, y2: r.y1 - r.h / 2, size: 0.375, floors, fl: f });
+      });
+      floorNow = 0;
+      drawings = [...drawings.filter((d) => d.tool === "plot"), ...extra, ...made];
       card.hidden = true;
       card.classList.remove("sheet");
       autoMade = true;
@@ -1883,7 +1968,7 @@ function vastuScore(plan, box, facing) {
 // ===== ऑटो नकाशा: निवडलेल्या साधनाचेच भाग दाखवा =====
 document.addEventListener("click", (e) => {
   const button = e.target.closest(".tool-button");
-  if (!button || !autoMade) return;
+  if (!button || !(autoMade || drawings.some((d) => d.tool === "label"))) return;
   const tool = button.id.replace("draw-", "");
   // तेच बटण पुन्हा दाबले किंवा संपादन साधन निवडले तर सर्व दाखवा
   viewOnly = !COLORS[tool] || viewOnly === tool ? null : tool;
@@ -1919,7 +2004,7 @@ document.addEventListener("click", (e) => {
     e.stopPropagation();
     if (fingers.size < 2) return;
     const now = state();
-    const next = Math.max(3, Math.min(120, pxPerFt * (now.d / (last.d || 1))));
+    const next = Math.max(3, Math.min(200, pxPerFt * (now.d / (last.d || 1))));
     const k = next / pxPerFt;
     ORIGIN.x = now.x - (last.x - ORIGIN.x) * k;
     ORIGIN.y = now.y - (last.y - ORIGIN.y) * k;
@@ -1934,4 +2019,171 @@ document.addEventListener("click", (e) => {
   };
   holder.addEventListener("pointerup", lift, true);
   holder.addEventListener("pointercancel", lift, true);
+})();
+
+// ===== 3D नकाशा =====
+Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|Floors
+तळमजला|भूतल|Ground floor
+मागे गार्डन|पीछे बगीचा|Back garden
+स्विमिंग पूल|स्विमिंग पूल|Swimming pool
+गार्डन|बगीचा|Garden
+🧊 3D|🧊 3D|🧊 3D
+✕ 3D बंद करा|✕ 3D बंद करें|✕ Close 3D`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
+
+(function setup3D() {
+  const nav = $("app-nav");
+  if (!nav) return;
+  const open = document.createElement("button");
+  open.type = "button";
+  open.textContent = "🧊 3D";
+  nav.appendChild(open);
+  const view = document.createElement("div");
+  view.id = "view3d";
+  view.hidden = true;
+  view.innerHTML = `<div><button type="button">✕ 3D बंद करा</button> <button type="button">−</button> <button type="button">+</button> <button type="button">छत</button></div><canvas></canvas>`;
+  document.body.appendChild(view);
+  const [close, out, zoomIn, roof] = view.querySelectorAll("button");
+  let roofOn = false;
+  roof.onclick = () => { roofOn = !roofOn; render(); };
+  const c = view.querySelector("canvas");
+  let turnBy = -0.6;
+  let tilt = 0.6;
+  let zoom = 1;
+
+  // भिंत/बीम सारखा लांब ठोकळा, लहान तुकड्यांत (क्रम नीट लागावा म्हणून)
+  function prism(faces, x1, y1, x2, y2, wide, z1, z2, color) {
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    if (!len) return;
+    const nx = (-(y2 - y1) / len) * wide / 2;
+    const ny = ((x2 - x1) / len) * wide / 2;
+    const n = Math.ceil(len / 2);
+    for (let i = 0; i < n; i++) {
+      const at = (t, side, z) => [x1 + (x2 - x1) * t + nx * side, y1 + (y2 - y1) * t + ny * side, z];
+      const a = i / n;
+      const b = (i + 1) / n;
+      faces.push({ color, p: [at(a, 1, z1), at(b, 1, z1), at(b, 1, z2), at(a, 1, z2)] });
+      faces.push({ color, p: [at(a, -1, z1), at(b, -1, z1), at(b, -1, z2), at(a, -1, z2)] });
+      faces.push({ color, p: [at(a, 1, z2), at(b, 1, z2), at(b, -1, z2), at(a, -1, z2)] });
+      if (i === 0) faces.push({ color, p: [at(0, 1, z1), at(0, -1, z1), at(0, -1, z2), at(0, 1, z2)] });
+      if (i === n - 1) faces.push({ color, p: [at(1, 1, z1), at(1, -1, z1), at(1, -1, z2), at(1, 1, z2)] });
+    }
+  }
+
+  function render() {
+    const W = (c.width = c.clientWidth);
+    const H = (c.height = c.clientHeight);
+    const g = c.getContext("2d");
+    const n = drawings.find((d) => d.floors)?.floors || 1;
+    const ground = [];
+    const faces = [];
+    const flat = (d, color) => ground.push({ color, p: [[d.x1, d.y1, 0], [d.x2, d.y1, 0], [d.x2, d.y2, 0], [d.x1, d.y2, 0]] });
+    const plot = drawings.filter((d) => d.tool === "plot");
+    if (plot.length) ground.push({ color: "#e8e0d0", p: plot.map((d) => [d.x1, d.y1, 0]) });
+    drawings.forEach((d) => { if (d.tool === "garden") flat(d, "#81c784"); if (d.tool === "pool") flat(d, "#29b6f6"); });
+    for (let f = 0; f < n; f++) {
+      const z = f * 10.5;
+      drawings.filter((d) => onFloor(d, f)).forEach((d) => {
+        if (d.tool === "label" && d.name === "जिना" && f < n - 1) {
+          for (let i = 0; i < 14; i++) {
+            const y = d.y1 - d.h / 2 + (d.h * i) / 14;
+            prism(faces, d.x1, y, d.x1, y + d.h / 14, d.w / 2, z, z + (10.5 * (i + 1)) / 14, "#bdbdbd");
+          }
+        }
+        if (d.tool === "wall") prism(faces, d.x1, d.y1, d.x2, d.y2, d.size, z, z + 10, "#c98b6b");
+        if (d.tool === "door") prism(faces, d.x1, d.y1, d.x2, d.y2, 0.9, z, z + 7, "#8d5524");
+        if (d.tool === "window") prism(faces, d.x1, d.y1, d.x2, d.y2, 0.9, z + 3, z + 7, "#64b5f6");
+        if (d.tool === "column") prism(faces, d.x1 - 0.4, d.y1, d.x1 + 0.4, d.y1, 1, z, z + 10.5, "#b0b0b0");
+        if (d.tool === "beam") prism(faces, d.x1, d.y1, d.x2, d.y2, 0.75, z + 10, z + 10.5, "#9e9e9e");
+      });
+    }
+    // मजल्यांचे स्लॅब आणि छत: भिंतींच्या बाहेरील चौकटीवर
+    const outer = drawings.filter((d) => d.tool === "wall" && d.size === 0.75);
+    if (outer.length) {
+      const xs = outer.flatMap((d) => [d.x1, d.x2]);
+      const ys = outer.flatMap((d) => [d.y1, d.y2]);
+      for (let f = 1; f <= n; f++) {
+        if (f === n && !roofOn) continue;
+        const z = f * 10.5;
+        const color = f === n ? "#a1887f" : "rgba(200,200,200,0.35)";
+        for (let x = Math.min(...xs); x < Math.max(...xs) - 0.01; x += 3) {
+          for (let y = Math.min(...ys); y < Math.max(...ys) - 0.01; y += 3) {
+            const x2 = Math.min(x + 3, Math.max(...xs));
+            const y2 = Math.min(y + 3, Math.max(...ys));
+            faces.push({ color, p: [[x, y, z], [x2, y, z], [x2, y2, z], [x, y2, z]] });
+          }
+        }
+      }
+    }
+    const all = [...ground, ...faces].flatMap((f) => f.p);
+    if (!all.length) return;
+    const mid = [0, 1].map((i) => (Math.min(...all.map((p) => p[i])) + Math.max(...all.map((p) => p[i]))) / 2);
+    const size = Math.max(...all.map((p) => Math.hypot(p[0] - mid[0], p[1] - mid[1])), n * 8);
+    const k = (Math.min(W, H) / (2.2 * size)) * zoom;
+    const project = ([x, y, z]) => {
+      const dx = x - mid[0];
+      const dy = y - mid[1];
+      const rx = dx * Math.cos(turnBy) - dy * Math.sin(turnBy);
+      const ry = dx * Math.sin(turnBy) + dy * Math.cos(turnBy);
+      const up = z - n * 5;
+      return [W / 2 + rx * k, H / 2 + (ry * Math.sin(tilt) - up * Math.cos(tilt)) * k, ry * Math.cos(tilt) + up * Math.sin(tilt)];
+    };
+    g.clearRect(0, 0, W, H);
+    const paint = (f) => {
+      g.beginPath();
+      f.q.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.closePath();
+      g.fillStyle = f.color;
+      g.fill();
+      if (!f.color.startsWith("rgba")) { g.strokeStyle = "rgba(0,0,0,0.15)"; g.stroke(); }
+    };
+    ground.forEach((f) => paint({ ...f, q: f.p.map(project) }));
+    faces.map((f) => {
+      const q = f.p.map(project);
+      return { ...f, q, depth: q.reduce((t, p) => t + p[2], 0) / q.length };
+    }).sort((a, b) => a.depth - b.depth).forEach(paint);
+  }
+
+  open.onclick = () => { view.hidden = false; render(); };
+  close.onclick = () => { view.hidden = true; };
+  out.onclick = () => { zoom = Math.max(0.5, zoom / 1.3); render(); };
+  zoomIn.onclick = () => { zoom = Math.min(6, zoom * 1.3); render(); };
+  let from = null;
+  c.onpointerdown = (e) => { from = [e.clientX, e.clientY]; c.setPointerCapture(e.pointerId); };
+  c.onpointerup = c.onpointercancel = () => { from = null; };
+  c.onpointermove = (e) => {
+    if (!from) return;
+    turnBy += (e.clientX - from[0]) * 0.01;
+    tilt = Math.max(0.2, Math.min(1.4, tilt + (e.clientY - from[1]) * 0.005));
+    from = [e.clientX, e.clientY];
+    render();
+  };
+  translateAll();
+})();
+
+// ===== मजला निवड =====
+Object.assign(WORDS, Object.fromEntries(`छत|छत|Roof
+बाल्कनी|बालकनी|Balcony
+जिना|सीढ़ी|Stairs
+पहिला मजला|पहली मंज़िल|First floor
+दुसरा मजला|दूसरी मंज़िल|Second floor
+तिसरा मजला|तीसरी मंज़िल|Third floor`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
+
+(function setupFloorPicker() {
+  const nav = $("app-nav");
+  if (!nav) return;
+  const pick = document.createElement("select");
+  pick.id = "floor-pick";
+  nav.appendChild(pick);
+  const names = ["तळमजला", "पहिला मजला", "दुसरा मजला", "तिसरा मजला"];
+  const fill = () => {
+    const n = floorCount();
+    if (floorNow >= n) floorNow = 0;
+    pick.hidden = n < 2;
+    if (pick.options.length !== n) pick.innerHTML = names.slice(0, n).map((t, i) => `<option value="${i}">${t}</option>`).join("");
+    pick.value = String(floorNow);
+  };
+  pick.onchange = () => { floorNow = Number(pick.value); redraw(); };
+  // नकाशा बदलला की (ऑटो, उघडणे, Undo) यादी अद्ययावत करा
+  new MutationObserver(fill).observe($("size-list"), { childList: true });
+  fill();
 })();
