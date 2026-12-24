@@ -342,6 +342,20 @@ function currentSize() {
 
 function getCanvasPoint(event) {
   const r = canvas.getBoundingClientRect();
+  if (!EDIT_TOOLS[currentTool]) {
+    // जवळच्या टोकावर किंवा कोपऱ्यावर चिकटवा (सुमारे 12 px)
+    const px = (event.clientX - r.left - ORIGIN.x) / pxPerFt;
+    const py = (event.clientY - r.top - ORIGIN.y) / pxPerFt;
+    let hit = null;
+    let min = 12 / pxPerFt;
+    drawings.filter((d) => d.tool !== "label" && onFloor(d)).forEach((d) => {
+      [[d.x1, d.y1], [d.x2, d.y2]].forEach(([x, y]) => {
+        const dist = Math.hypot(x - px, y - py);
+        if (dist < min) { min = dist; hit = { x, y }; }
+      });
+    });
+    if (hit) return hit;
+  }
   return {
     x: snap((event.clientX - r.left - ORIGIN.x) / pxPerFt),
     y: snap((event.clientY - r.top - ORIGIN.y) / pxPerFt)
@@ -682,6 +696,50 @@ function fitPlot() {
   pxPerFt = Math.max(3, Math.min((canvas.clientWidth - ORIGIN.x - 20) / mx, (canvas.clientHeight - ORIGIN.y - 20) / my));
 }
 
+let dimsOn = true;
+
+// इमारतीच्या बाहेर साखळी माप (कॉलम ते कॉलम) आणि एकूण माप
+function dimensionLines(list) {
+  const walls = list.filter((d) => d.tool === "wall");
+  if (!walls.length) return [];
+  const xs = walls.flatMap((d) => [d.x1, d.x2]);
+  const ys = walls.flatMap((d) => [d.y1, d.y2]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), x9 = Math.max(...xs), y9 = Math.max(...ys);
+  const stops = (values) => [...new Set(values.map((v) => Math.round(v * 4) / 4))].sort((a, b) => a - b);
+  const out = [];
+  const chain = (values, axis, off) => {
+    for (let i = 1; i < values.length; i++) {
+      const [a, b] = [values[i - 1], values[i]];
+      out.push(axis ? { x1: off, y1: a, x2: off, y2: b, text: fmt(b - a) } : { x1: a, y1: off, x2: b, y2: off, text: fmt(b - a) });
+    }
+  };
+  const near = walls.filter((d) => Math.min(d.y1, d.y2) <= y0 + 0.1).flatMap((d) => [d.x1, d.x2]);
+  const side = walls.filter((d) => Math.min(d.x1, d.x2) <= x0 + 0.1).flatMap((d) => [d.y1, d.y2]);
+  const inner = walls.filter((d) => d.size < 0.6);
+  chain(stops([...near, ...inner.map((d) => d.x1)]), 0, y0 - 1);
+  chain(stops([x0, x9]), 0, y0 - 3.5);
+  chain(stops([...side, ...inner.map((d) => d.y1)]), 1, x0 - 1);
+  chain(stops([y0, y9]), 1, x0 - 3.5);
+  return out;
+}
+
+function drawDimensions(list) {
+  dimensionLines(list).forEach((d) => {
+    const a = toPx(d.x1, d.y1);
+    const b = toPx(d.x2, d.y2);
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "#0d47a1";
+    ctx.lineWidth = 1;
+    lineBetween(a, b);
+    const flat = d.y1 === d.y2;
+    [a, b].forEach((p) => lineBetween({ x: p.x - (flat ? 0 : 4), y: p.y - (flat ? 4 : 0) }, { x: p.x + (flat ? 0 : 4), y: p.y + (flat ? 4 : 0) }));
+    hideText = false;
+    label((a.x + b.x) / 2, (a.y + b.y) / 2, d.text);
+    ctx.restore();
+  });
+}
+
 function redraw() {
   if (!ctx || !canvas) return;
   const W = canvas.clientWidth;
@@ -702,7 +760,8 @@ function redraw() {
     lineBetween({ x: 0, y }, { x: W, y });
     if (j % 5 === 0 && j) ctx.fillText(`${j}'`, 2, y - 2);
   }
-  drawings.forEach((it) => drawItem(it, false));
+  openingsLast(drawings).forEach((it) => drawItem(it, false));
+  if (dimsOn && !viewOnly) drawDimensions(drawings.filter((d) => onFloor(d)));
 }
 
 function fillSizes() {
@@ -2056,9 +2115,12 @@ Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|F
   const view = document.createElement("div");
   view.id = "view3d";
   view.hidden = true;
-  view.innerHTML = `<div><button type="button">✕ 3D बंद करा</button> <button type="button">−</button> <button type="button">+</button> <button type="button">छत</button></div><canvas></canvas>`;
+  view.innerHTML = `<div><button type="button">✕ 3D बंद करा</button> <button type="button">−</button> <button type="button">+</button> <button type="button">छत</button> <button type="button">⟲</button> <button type="button">⟳</button> <button type="button">वरून</button></div><p></p><canvas></canvas>`;
   document.body.appendChild(view);
-  const [close, out, zoomIn, roof] = view.querySelectorAll("button");
+  const [close, out, zoomIn, roof, turnLeft, turnRight, top] = view.querySelectorAll("button");
+  turnLeft.onclick = () => { turnBy -= Math.PI / 8; render(); };
+  turnRight.onclick = () => { turnBy += Math.PI / 8; render(); };
+  top.onclick = () => { tilt = tilt > 1.4 ? 0.6 : 1.55; render(); };
   let roofOn = false;
   roof.onclick = () => { roofOn = !roofOn; render(); };
   const c = view.querySelector("canvas");
@@ -2159,20 +2221,33 @@ Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|F
     }).sort((a, b) => a.depth - b.depth).forEach(paint);
   }
 
-  open.onclick = () => { view.hidden = false; render(); };
+  open.onclick = () => {
+    view.hidden = false;
+    view.querySelector("p").textContent = drawings.some((d) => d.tool === "wall")
+      ? tr("एका बोटाने फिरवा, दोन बोटांनी झूम करा.")
+      : tr("आधी 🏠 ऑटो मधून नकाशा तयार करा किंवा भिंती काढा.");
+    requestAnimationFrame(render);
+  };
   close.onclick = () => { view.hidden = true; };
   out.onclick = () => { zoom = Math.max(0.5, zoom / 1.3); render(); };
   zoomIn.onclick = () => { zoom = Math.min(6, zoom * 1.3); render(); };
-  let from = null;
-  c.onpointerdown = (e) => { from = [e.clientX, e.clientY]; c.setPointerCapture(e.pointerId); };
-  c.onpointerup = c.onpointercancel = () => { from = null; };
+  const fingers = new Map();
+  const gap = () => { const [p, q] = [...fingers.values()]; return Math.hypot(p[0] - q[0], p[1] - q[1]); };
+  c.onpointerdown = (e) => { fingers.set(e.pointerId, [e.clientX, e.clientY]); c.setPointerCapture(e.pointerId); };
+  c.onpointerup = c.onpointercancel = (e) => { fingers.delete(e.pointerId); };
   c.onpointermove = (e) => {
+    const from = fingers.get(e.pointerId);
     if (!from) return;
-    turnBy += (e.clientX - from[0]) * 0.01;
-    tilt = Math.max(0.2, Math.min(1.4, tilt + (e.clientY - from[1]) * 0.005));
-    from = [e.clientX, e.clientY];
+    const before = fingers.size > 1 ? gap() : 0;
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (before) zoom = Math.max(0.5, Math.min(8, zoom * (gap() / before)));
+    else {
+      turnBy += (e.clientX - from[0]) * 0.01;
+      tilt = Math.max(0.2, Math.min(1.55, tilt + (e.clientY - from[1]) * 0.005));
+    }
     render();
   };
+  window.addEventListener("resize", () => { if (!view.hidden) render(); });
   translateAll();
 })();
 
@@ -2208,3 +2283,154 @@ Object.assign(WORDS, Object.fromEntries(`खोल्या बसत नाह�
 किमान लागणारी जागा (फूट)|कम से कम जगह (फुट)|Minimum space needed (ft)
 BHK, पार्किंग, गार्डन, पूल किंवा मोकळी जागा कमी करा.|BHK, पार्किंग, बगीचा, पूल या खाली जगह घटाएं।|Reduce BHK, parking, garden, pool or setback.
 जागा कमी असल्याने खोल्या लहान केल्या आहेत.|जगह कम होने से कमरे छोटे किए हैं।|Rooms were made smaller to fit.`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
+
+Object.assign(WORDS, Object.fromEntries(`वरून|ऊपर से|Top view
+एका बोटाने फिरवा, दोन बोटांनी झूम करा.|एक उंगली से घुमाएं, दो से ज़ूम करें।|Drag to rotate, pinch to zoom.
+आधी 🏠 ऑटो मधून नकाशा तयार करा किंवा भिंती काढा.|पहले 🏠 ऑटो से नक्शा बनाएं या दीवारें खींचें।|Create an auto plan or draw walls first.`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
+
+// ===== मापानुसार PDF आणि DXF (सर्व्हरवर क्रेडिट तपासूनच) =====
+function pageImage(list, floor) {
+  const all = list.filter((d) => d.x1 !== undefined);
+  const xs = all.flatMap((d) => [d.x1, d.x2]);
+  const ys = all.flatMap((d) => [d.y1, d.y2]);
+  const x0 = Math.min(...xs) - 5, y0 = Math.min(...ys) - 5;
+  const wide = Math.max(...xs) + 3 - x0, deep = Math.max(...ys) + 3 - y0;
+  const mmPerFt = (ratio) => 304.8 / ratio;
+  let paper, ratio;
+  for ([paper, ratio] of [[[210, 297], 50], [[210, 297], 100], [[297, 420], 100], [[210, 297], 200], [[297, 420], 200], [[297, 420], 500]]) {
+    if (wide * mmPerFt(ratio) <= paper[0] - 16 && deep * mmPerFt(ratio) <= paper[1] - 30) break;
+  }
+  const dpi = 150;
+  const page = document.createElement("canvas");
+  page.width = Math.round((paper[0] / 25.4) * dpi);
+  page.height = Math.round((paper[1] / 25.4) * dpi);
+  const saved = { canvas, ctx, pxPerFt, x: ORIGIN.x, y: ORIGIN.y, floorNow, viewOnly };
+  try {
+    canvas = page;
+    ctx = page.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, page.width, page.height);
+    ctx.setTransform(dpi / 96, 0, 0, dpi / 96, 0, 0);
+    const css = 96 / 25.4; // 1 mm = किती px
+    pxPerFt = mmPerFt(ratio) * css;
+    ORIGIN.x = 8 * css - x0 * pxPerFt;
+    ORIGIN.y = 16 * css - y0 * pxPerFt;
+    floorNow = floor;
+    viewOnly = null;
+    openingsLast(list.filter((d) => onFloor(d))).forEach((d) => drawItem(d));
+    drawDimensions(list.filter((d) => onFloor(d)));
+    ctx.fillStyle = "#000";
+    ctx.font = "14px sans-serif";
+    ctx.fillText(`Easy House Planner | ${tr(["तळमजला", "पहिला मजला", "दुसरा मजला", "तिसरा मजला"][floor])} | 1:${ratio} | A${paper[0] === 210 ? 4 : 3} (100%)`, 30, 30);
+  } finally {
+    ({ canvas, ctx, pxPerFt, floorNow, viewOnly } = saved);
+    ORIGIN.x = saved.x;
+    ORIGIN.y = saved.y;
+  }
+  const bytes = Uint8Array.from(atob(page.toDataURL("image/jpeg", 0.92).split(",")[1]), (c) => c.charCodeAt(0));
+  return { bytes, w: page.width, h: page.height, pw: (paper[0] * 72) / 25.4, ph: (paper[1] * 72) / 25.4 };
+}
+
+function makePdf(pages) {
+  const parts = [];
+  const offsets = [];
+  let size = 0;
+  const push = (x) => { const b = typeof x === "string" ? new TextEncoder().encode(x) : x; parts.push(b); size += b.length; };
+  const object = (id, ...body) => { offsets[id] = size; push(`${id} 0 obj\n`); body.forEach(push); push("\nendobj\n"); };
+  push("%PDF-1.4\n");
+  object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  object(2, `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${3 + i * 3} 0 R`).join(" ")}] >>`);
+  pages.forEach((p, i) => {
+    const id = 3 + i * 3;
+    const draw = `q ${p.pw} 0 0 ${p.ph} 0 0 cm /Im Do Q`;
+    object(id, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${p.pw} ${p.ph}] /Contents ${id + 1} 0 R /Resources << /XObject << /Im ${id + 2} 0 R >> >> >>`);
+    object(id + 1, `<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`);
+    object(id + 2, `<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.bytes.length} >>\nstream\n`, p.bytes, "\nendstream");
+  });
+  const start = size;
+  push(`xref\n0 ${offsets.length}\n0000000000 65535 f \n`);
+  for (let i = 1; i < offsets.length; i++) push(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+  push(`trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF`);
+  return new Blob(parts, { type: "application/pdf" });
+}
+
+function makeDxf(list) {
+  const out = ["0", "SECTION", "2", "ENTITIES"];
+  const n = list.find((d) => d.floors)?.floors || 1;
+  const en = { "बेडरूम": "Bedroom", "हॉल": "Hall", "किचन": "Kitchen", "बाथ-WC": "Bath-WC", "देवघर": "Pooja", "जिना": "Stairs", "पार्किंग": "Parking", "दुकान": "Shop", "बाल्कनी": "Balcony" };
+  const spread = Math.max(...list.flatMap((d) => [d.x1, d.x2])) + 10;
+  for (let f = 0; f < n; f++) {
+    const off = f * spread; // प्रत्येक मजला बाजूला
+    const line = (layer, x1, y1, x2, y2) => out.push("0", "LINE", "8", `F${f}_${layer}`, "10", x1 + off, "20", -y1, "11", x2 + off, "21", -y2);
+    const text = (layer, x, y, value) => out.push("0", "TEXT", "8", `F${f}_${layer}`, "10", x + off, "20", -y, "40", 0.6, "1", value);
+    const loop = (layer, p) => p.forEach((a, i) => line(layer, ...a, ...p[(i + 1) % p.length]));
+    const here = list.filter((d) => onFloor(d, f));
+    here.forEach((d) => {
+      const layer = d.tool.toUpperCase();
+      if (d.tool === "label") return text("ROOM", d.x1, d.y1, `${en[d.name] || d.name} ${d.dim}`);
+      if (d.tool === "column" || d.tool === "footing") {
+        const unit = d.tool === "column" ? 12 : 1;
+        const w = d.size[0] / unit / 2, h = d.size[1] / unit / 2, t = d.ang || 0;
+        return loop(layer, [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => [d.x1 + x * Math.cos(t) - y * Math.sin(t), d.y1 + x * Math.sin(t) + y * Math.cos(t)]));
+      }
+      if (["room", "garden", "pool"].includes(d.tool)) return loop(layer, [[d.x1, d.y1], [d.x2, d.y1], [d.x2, d.y2], [d.x1, d.y2]]);
+      const len = Math.hypot(d.x2 - d.x1, d.y2 - d.y1);
+      const thick = d.tool === "wall" || d.tool === "foundation" ? d.size : d.tool === "beam" ? d.size[0] / 12 : 0;
+      if (!thick || !len) return line(layer, d.x1, d.y1, d.x2, d.y2);
+      const nx = (-(d.y2 - d.y1) / len) * thick / 2, ny = ((d.x2 - d.x1) / len) * thick / 2;
+      loop(layer, [[d.x1 + nx, d.y1 + ny], [d.x2 + nx, d.y2 + ny], [d.x2 - nx, d.y2 - ny], [d.x1 - nx, d.y1 - ny]]);
+    });
+    dimensionLines(here).forEach((d) => {
+      line("DIM", d.x1, d.y1, d.x2, d.y2);
+      text("DIM", (d.x1 + d.x2) / 2, (d.y1 + d.y2) / 2, d.text);
+    });
+  }
+  out.push("0", "ENDSEC", "0", "EOF");
+  return new Blob([out.join("\n")], { type: "application/dxf" });
+}
+
+async function exportPlan(kind) {
+  if (!currentProjectId) return alert("आधी नकाशा जतन करा.");
+  if (!confirm(tr("शेवटचा जतन केलेला नकाशा डाउनलोड होईल आणि 1 क्रेडिट वापरले जाईल. पुढे जायचे?"))) return;
+  try {
+    const r = await api("/api/download", { projectId: currentProjectId });
+    const list = planDrawings(r.plan);
+    const n = list.find((d) => d.floors)?.floors || 1;
+    const blob = kind === "pdf" ? makePdf(Array.from({ length: n }, (_, f) => pageImage(list, f))) : makeDxf(list);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `house-plan.${kind}`;
+    a.click();
+    showMessage(`डाउनलोड झाला. शिल्लक: ${r.creditsLeft}`);
+    redraw();
+    refreshMaps();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+(function setupExports() {
+  const host = $("user-card");
+  if (!host) return;
+  const row = document.createElement("div");
+  [["📄 PDF डाउनलोड", () => exportPlan("pdf")], ["📐 DXF डाउनलोड", () => exportPlan("dxf")], ["↔ मापरेषा चालू/बंद", () => { dimsOn = !dimsOn; redraw(); }]].forEach(([name, fn]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = name;
+    b.onclick = fn;
+    row.appendChild(b);
+  });
+  host.appendChild(row);
+})();
+
+Object.assign(WORDS, Object.fromEntries(`📄 PDF डाउनलोड|📄 PDF डाउनलोड|📄 Download PDF
+📐 DXF डाउनलोड|📐 DXF डाउनलोड|📐 Download DXF
+↔ मापरेषा चालू/बंद|↔ माप रेखा चालू/बंद|↔ Dimensions on/off
+आधी नकाशा जतन करा.|पहले नक्शा सेव करें।|Save the plan first.
+शेवटचा जतन केलेला नकाशा डाउनलोड होईल आणि 1 क्रेडिट वापरले जाईल. पुढे जायचे?|आखिरी सेव नक्शा डाउनलोड होगा और 1 क्रेडिट लगेगा। आगे बढ़ें?|The last saved plan will be downloaded using 1 credit. Continue?`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
+
+// खिडकी-दरवाजे भिंतीच्या वर दिसावेत
+function openingsLast(list) {
+  const rank = (d) => (d.tool === "window" || d.tool === "door" ? 1 : 0);
+  return [...list].sort((a, b) => rank(a) - rank(b));
+}
