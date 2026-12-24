@@ -304,3 +304,22 @@ footer {
   overflow: auto;
   background: #fff;
 }
+
+/* inline display:flex असलेली साईज पट्टीही लपवा */
+.fs-mode:not(.tools-open) > :not(#app-nav):not(.canvas-container):not(.fs-row):not(.drawing-actions) { display: none !important; }
+
+/* साधने | प्लॉट | साईज यादी */
+.workspace { display: flex; gap: 4px; }
+.workspace .canvas-container { flex: 1; min-width: 0; }
+.fs-mode .workspace { flex: 1 1 0; min-height: 55vh; }
+.fs-mode .workspace .canvas-container { height: auto; min-height: 0; }
+.workspace .drawing-tools { display: flex; flex-direction: column; flex: 0 0 62px; gap: 4px; margin: 0; overflow-y: auto; max-height: 70vh; }
+.fs-mode .workspace .drawing-tools { max-height: none; }
+.workspace .tool-button { flex-shrink: 0; width: 100%; padding: 8px 2px; font-size: 11px; }
+#size-list { flex: 0 0 76px; overflow-y: auto; font-size: 11px; max-height: 70vh; }
+.fs-mode #size-list { max-height: none; }
+#size-list[hidden] { display: none; }
+#size-list p { margin: 0 0 6px; padding-left: 4px; }
+.fs-mode:not(.tools-open) > .workspace { display: flex !important; }
+.fs-mode #app-nav { flex-wrap: wrap; }
+#app-nav button, #app-nav select { flex: 1 1 22%; width: auto; }
