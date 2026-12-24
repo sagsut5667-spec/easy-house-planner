@@ -528,6 +528,12 @@ function label(x, y, text) {
 }
 
 function drawItem(it, preview) {
+  if (it.tool === "label") {
+    const p = toPx(it.x1, it.y1);
+    label(p.x, p.y - 7, tr(it.name));
+    label(p.x, p.y + 7, it.dim);
+    return;
+  }
   const a = toPx(it.x1, it.y1);
   const b = toPx(it.x2, it.y2);
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -1590,7 +1596,7 @@ function renderSizeList() {
   if (!el) return;
   const count = {};
   drawings.forEach((d) => {
-    if (d.tool === "plot") return;
+    if (d.tool === "plot" || d.tool === "label") return;
     const size = Array.isArray(d.size) ? ` ${d.size[0]}x${d.size[1]}` : "";
     const key = `${d.tool}|${size}`;
     count[key] ??= { n: 0, len: 0 };
@@ -1698,4 +1704,170 @@ supabase.auth.onAuthStateChange(() => setTimeout(loadPendingProfiles, 0));
   if (!main) return;
   main.value = localStorage.getItem("ehp-language") || "mr";
   main.dispatchEvent(new Event("change"));
+})();
+
+// ===== ऑटो नकाशा =====
+Object.assign(WORDS, Object.fromEntries(`🏠 ऑटो|🏠 ऑटो|🏠 Auto
+ऑटो नकाशा|ऑटो नक्शा|Auto plan
+दुकान|दुकान|Shop
+पार्किंग|पार्किंग|Parking
+देवघर|पूजा घर|Pooja room
+हॉल|हॉल|Hall
+किचन|रसोई|Kitchen
+बाथ-WC|बाथ-WC|Bath-WC
+बेडरूम|बेडरूम|Bedroom
+मोकळी जागा (फूट)|खाली जगह (फुट)|Setback (ft)
+रस्त्याची दिशा (वास्तू)|सड़क की दिशा (वास्तु)|Road direction (Vastu)
+उत्तर|उत्तर|North
+पूर्व|पूर्व|East
+दक्षिण|दक्षिण|South
+पश्चिम|पश्चिम|West
+वास्तू नको|वास्तु नहीं|No Vastu
+पर्याय 1|विकल्प 1|Option 1
+पर्याय 2|विकल्प 2|Option 2
+पर्याय 3|विकल्प 3|Option 3
+आधी प्लॉट तयार करा.|पहले प्लॉट बनाएं।|Create the plot first.
+या प्लॉटमध्ये सर्व खोल्या बसत नाहीत. पर्याय कमी करा.|इस प्लॉट में सभी कमरे नहीं आते। विकल्प घटाएं।|Rooms do not fit this plot. Choose fewer.
+सध्याचे रेखाटन बदलायचे? (Undo ने परत मिळेल)|मौजूदा नक्शा बदलें? (Undo से वापस)|Replace current drawing? (Undo restores it)`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
+
+function planBox() {
+  const e = drawings.filter((d) => d.tool === "plot");
+  if (e.length !== 4) return null;
+  const [A, B, C, D] = e.map((d) => ({ x: d.x1, y: d.y1 }));
+  return { x1: Math.max(A.x, D.x), x2: Math.min(B.x, C.x), y1: Math.max(A.y, B.y), y2: Math.min(C.y, D.y) };
+}
+
+// प्रत्येक पट्टी: किमान खोली, वजन आणि खोल्या [नाव, किमान रुंदी, वजन]
+function planBands(o, swap) {
+  const front = [];
+  if (o.shop) front.push(["दुकान", 8, 3]);
+  if (o.parking) front.push(["पार्किंग", 8, 3]);
+  if (o.stair) front.push(["जिना", 6, 2]);
+  const hall = [["हॉल", 9, 4]];
+  if (o.god) hall.push(["देवघर", 4, 1]);
+  const service = [["किचन", 6, 3]];
+  if (o.bath) service.push(["बाथ-WC", 4, 2]);
+  const beds = Array.from({ length: o.bhk }, () => ["बेडरूम", 8, 1]);
+  const rows = [];
+  for (let i = 0; i < beds.length; i += 2) rows.push({ min: 9, w: 3, rooms: beds.slice(i, i + 2) });
+  const top = front.length ? [{ min: 9, w: 3, rooms: front }] : [];
+  const kit = { min: 7, w: 2.2, rooms: service };
+  return [...top, { min: 9, w: 3.2, rooms: hall }, ...(swap ? [...rows, kit] : [kit, ...rows])];
+}
+
+function makePlan(box, bands, mirror) {
+  const W = box.x2 - box.x1;
+  const H = box.y2 - box.y1;
+  const need = bands.reduce((t, b) => t + b.min, 0);
+  if (need > H || bands.some((b) => b.rooms.reduce((t, r) => t + r[1], 0) > W)) return null;
+  const items = [];
+  const rooms = [];
+  const cols = new Set();
+  const line = (tool, x1, y1, x2, y2, size) => items.push({ tool, x1, y1, x2, y2, size });
+  const col = (x, y) => cols.add(`${x.toFixed(2)},${y.toFixed(2)}`);
+  const total = bands.reduce((t, b) => t + b.w, 0);
+  let y = box.y1;
+  bands.forEach((b, i) => {
+    const h = b.min + ((H - need) * b.w) / total;
+    const least = b.rooms.reduce((t, r) => t + r[1], 0);
+    const weight = b.rooms.reduce((t, r) => t + r[2], 0);
+    let x = box.x1;
+    const list = mirror ? [...b.rooms].reverse() : b.rooms;
+    list.forEach(([name, min, w], k) => {
+      const width = min + ((W - least) * w) / weight;
+      const mx = x + width / 2;
+      rooms.push({ name, x: mx, y: y + h / 2, w: width, h });
+      items.push({ tool: "label", name, dim: `${fmt(width)} x ${fmt(h)}`, x1: mx, y1: y + h / 2, x2: mx, y2: y + h / 2 });
+      if (k) line("wall", x, y, x, y + h, 0.375);
+      const door = name === "दुकान" || name === "पार्किंग" ? 6 : name === "बाथ-WC" || name === "देवघर" ? 2.5 : 3;
+      if (name !== "पार्किंग") line("door", mx - door / 2, y, mx + door / 2, y, 0.375);
+      if (k === 0 && name !== "पार्किंग") line("window", box.x1, y + h / 2 - 1.5, box.x1, y + h / 2 + 1.5, 0.75);
+      if (k === list.length - 1 && name !== "पार्किंग") line("window", box.x2, y + h / 2 - 1.5, box.x2, y + h / 2 + 1.5, 0.75);
+      col(x, y); col(x, y + h);
+      x += width;
+    });
+    col(box.x2, y); col(box.x2, y + h);
+    if (i) line("wall", box.x1, y, box.x2, y, 0.375);
+    y += h;
+  });
+  line("wall", box.x1, box.y1, box.x2, box.y1, 0.75);
+  line("wall", box.x2, box.y1, box.x2, box.y2, 0.75);
+  line("wall", box.x2, box.y2, box.x1, box.y2, 0.75);
+  line("wall", box.x1, box.y2, box.x1, box.y1, 0.75);
+  cols.forEach((key) => {
+    const [x, cy] = key.split(",").map(Number);
+    items.push({ tool: "column", x1: x, y1: cy, x2: x, y2: cy, size: [9, 12], ang: 0 });
+  });
+  return { items, rooms };
+}
+
+// वास्तू गुण: किचन आग्नेय, देवघर ईशान्य, बेडरूम नैऋत्य
+function vastuScore(plan, box, facing) {
+  const dir = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+  const goal = { "किचन": [1, -1], "देवघर": [1, 1], "बेडरूम": [-1, -1] };
+  return plan.rooms.reduce((t, r) => {
+    if (!goal[r.name]) return t;
+    const u = (r.x - (box.x1 + box.x2) / 2) / (box.x2 - box.x1);
+    const v = ((box.y1 + box.y2) / 2 - r.y) / (box.y2 - box.y1);
+    const east = u * dir[(facing + 1) % 4][0] + v * dir[facing][0];
+    const north = u * dir[(facing + 1) % 4][1] + v * dir[facing][1];
+    return t + east * goal[r.name][0] + north * goal[r.name][1];
+  }, 0);
+}
+
+(function setupAutoPlan() {
+  const planner = $("planner");
+  const nav = $("app-nav");
+  if (!planner || !nav || $("auto-card")) return;
+  const card = document.createElement("div");
+  card.id = "auto-card";
+  card.className = "card";
+  card.hidden = true;
+  const check = (id, name, on) => `<label style="display:block"><input type="checkbox" id="ap-${id}" ${on ? "checked" : ""}> ${name}</label>`;
+  card.innerHTML = `<h2>ऑटो नकाशा</h2>
+    <select id="ap-bhk"><option value="1">1 BHK</option><option value="2">2 BHK</option><option value="3">3 BHK</option></select>
+    ${check("bath", "बाथ-WC", true)}${check("god", "देवघर")}${check("stair", "जिना")}${check("parking", "पार्किंग")}${check("shop", "दुकान")}
+    <label>मोकळी जागा (फूट) <input id="ap-gap" type="number" min="0" value="2"></label>
+    <label>रस्त्याची दिशा (वास्तू) <select id="ap-face"><option value="-1">वास्तू नको</option><option value="0">उत्तर</option><option value="1">पूर्व</option><option value="2">दक्षिण</option><option value="3">पश्चिम</option></select></label>
+    ${[0, 1, 2].map((n) => `<button type="button" data-option="${n}">पर्याय ${n + 1}</button>`).join(" ")}`;
+  planner.appendChild(card);
+
+  const open = document.createElement("button");
+  open.type = "button";
+  open.textContent = "🏠 ऑटो";
+  open.onclick = () => {
+    const show = card.hidden;
+    closeSheets();
+    card.hidden = !show;
+    card.style.setProperty("--top", `${nav.getBoundingClientRect().bottom + 6}px`);
+    card.classList.toggle("sheet", show);
+  };
+  nav.appendChild(open);
+  nav.addEventListener("click", (e) => {
+    if (e.target.tagName === "BUTTON" && e.target !== open) { card.hidden = true; card.classList.remove("sheet"); }
+  });
+
+  card.querySelectorAll("[data-option]").forEach((button) => {
+    button.onclick = () => {
+      const full = planBox();
+      if (!full) return alert("आधी प्लॉट तयार करा.");
+      const gap = Math.max(0, Number($("ap-gap").value) || 0);
+      const box = { x1: full.x1 + gap, x2: full.x2 - gap, y1: full.y1 + gap, y2: full.y2 - gap };
+      const o = { bhk: Number($("ap-bhk").value) };
+      ["bath", "god", "stair", "parking", "shop"].forEach((k) => { o[k] = $(`ap-${k}`).checked; });
+      const plans = [[false, false], [false, true], [true, false], [true, true]]
+        .map(([mirror, swap]) => makePlan(box, planBands(o, swap), mirror)).filter(Boolean);
+      if (!plans.length) return alert("या प्लॉटमध्ये सर्व खोल्या बसत नाहीत. पर्याय कमी करा.");
+      const face = Number($("ap-face").value);
+      if (face >= 0) plans.sort((a, b) => vastuScore(b, box, face) - vastuScore(a, box, face));
+      if (drawings.some((d) => d.tool !== "plot") && !confirm(tr("सध्याचे रेखाटन बदलायचे? (Undo ने परत मिळेल)"))) return;
+      const plan = plans[Number(button.dataset.option) % plans.length];
+      undoStack.push([...drawings]);
+      drawings = [...drawings.filter((d) => d.tool === "plot"), ...plan.items];
+      card.hidden = true;
+      card.classList.remove("sheet");
+      updateSummary();
+      resizeCanvas();
+    };
+  });
 })();
