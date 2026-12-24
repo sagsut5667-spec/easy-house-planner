@@ -13,6 +13,8 @@ let currentUser = null;
 let currentProjectId = null;
 let currentTool = "wall";
 let drawings = [];
+let canvasOpened = false;
+let closeSheets = () => {};
 let undoStack = [];
 let canvas = null;
 let ctx = null;
@@ -243,11 +245,13 @@ function updateUserScreen() {
   if (planner) {
     const wasHidden = planner.hidden;
     planner.hidden = !currentUser;
-    if (currentUser && wasHidden) setTimeout(() => {
+    if (currentUser && (wasHidden || !canvasOpened)) setTimeout(() => {
+      canvasOpened = true;
       const fs = $("fs-btn");
       if (fs && !document.querySelector(".fs-mode")) fs.click(); // लॉगिननंतर कॅनवास उघडा
       resizeCanvas();
     }, 50);
+    if (!currentUser) { canvasOpened = false; closeSheets(); }
     if (!currentUser && document.querySelector(".fs-mode")) $("fs-btn")?.click(); // लॉगआउटवर बंद करा
   }
 
@@ -1297,3 +1301,55 @@ function setupConstruction() {
   document.querySelector(".fs-row")?.appendChild(go);
 }
 setupConstruction();
+
+// ===== कॅनवासवरील पट्टी: गरज असेल तेव्हाच भाग उघडा =====
+function setupSheets() {
+  const holder = document.querySelector(".canvas-container");
+  const card = holder?.parentElement;
+  if (!card || $("app-nav")) return;
+  // जुनी प्रोफाइल/अंदाज बटणे काढा
+  card.querySelectorAll(".fs-row button:not(#fs-btn):not(#rotate-btn)").forEach((b) => b.remove());
+
+  const sheets = {
+    "📐 प्लॉट": document.querySelector("#planner > .card"),
+    "👤 प्रोफाइल": $("dir-card"),
+    "🧮 अंदाज": $("work-card"),
+    "⚙️ खाते": $("user-card")
+  };
+  const nav = document.createElement("div");
+  nav.id = "app-nav";
+  card.prepend(nav);
+  const button = (text) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    nav.appendChild(b);
+    return b;
+  };
+  closeSheets = () => Object.values(sheets).forEach((el) => el?.classList.remove("sheet"));
+
+  button("✏️ साधने").onclick = () => {
+    closeSheets();
+    card.classList.toggle("tools-open");
+  };
+  Object.entries(sheets).forEach(([name, el]) => {
+    button(name).onclick = () => {
+      const open = el?.classList.contains("sheet");
+      closeSheets();
+      card.classList.remove("tools-open");
+      if (el && !open) {
+        el.style.setProperty("--top", `${nav.getBoundingClientRect().bottom + 6}px`);
+        el.classList.add("sheet");
+      }
+    };
+  });
+  // साधन निवडले की यादी बंद
+  card.addEventListener("click", (e) => {
+    if (e.target.closest(".tool-button")) card.classList.remove("tools-open");
+  });
+  $("create-plot")?.addEventListener("click", () => {
+    if (drawings.some((d) => d.tool === "plot")) closeSheets();
+  });
+  $("fs-btn").addEventListener("click", closeSheets);
+}
+setupSheets();
