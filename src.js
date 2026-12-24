@@ -1926,12 +1926,28 @@ function vastuScore(plan, box, facing) {
         extra.push({ tool, x1: box.x1, y1: box.y2 - depth, x2: box.x2, y2: box.y2 });
         box.y2 -= depth + 1;
       });
-      const plans = [[false, false], [false, true], [true, false], [true, true]]
-        .map(([mirror, swap]) => makePlan(box, planBands(o, swap), mirror)).filter(Boolean);
-      if (!plans.length) return alert("या प्लॉटमध्ये सर्व खोल्या बसत नाहीत. पर्याय कमी करा.");
+      // आधी नेहमीच्या साईज, नाही बसल्यास लहान खोल्या
+      const variants = [[false, false], [false, true], [true, false], [true, true]];
+      let plans = [];
+      let small = false;
+      for (const scale of [1, 0.85, 0.7]) {
+        plans = variants.map(([mirror, swap]) => makePlan(box, planBands(o, swap).map((r) => ({
+          ...r, min: r.min * scale, rooms: r.rooms.map(([name, min, w]) => [name, min * scale, w])
+        })), mirror)).filter(Boolean);
+        small = scale < 1;
+        if (plans.length) break;
+      }
+      if (!plans.length) {
+        const bands = planBands(o, false);
+        const deep = Math.ceil(bands.reduce((t, r) => t + r.min, 0) * 0.7);
+        const wide = Math.ceil(Math.max(...bands.map((r) => r.rooms.reduce((t, x) => t + x[1], 0))) * 0.7);
+        const have = `${Math.max(0, Math.floor(box.x2 - box.x1))} x ${Math.max(0, Math.floor(box.y2 - box.y1))}`;
+        return alert(`${tr("खोल्या बसत नाहीत. उपलब्ध जागा (फूट)")}: ${have}\n${tr("किमान लागणारी जागा (फूट)")}: ${wide} x ${deep}\n${tr("BHK, पार्किंग, गार्डन, पूल किंवा मोकळी जागा कमी करा.")}`);
+      }
       const face = Number($("ap-face").value);
       if (face >= 0) plans.sort((a, b) => vastuScore(b, box, face) - vastuScore(a, box, face));
       if (drawings.some((d) => d.tool !== "plot") && !confirm(tr("सध्याचे रेखाटन बदलायचे? (Undo ने परत मिळेल)"))) return;
+      if (small) alert("जागा कमी असल्याने खोल्या लहान केल्या आहेत.");
       const plan = plans[Number(button.dataset.option) % plans.length];
       undoStack.push([...drawings]);
       const made = [];
@@ -2187,3 +2203,8 @@ Object.assign(WORDS, Object.fromEntries(`छत|छत|Roof
   new MutationObserver(fill).observe($("size-list"), { childList: true });
   fill();
 })();
+
+Object.assign(WORDS, Object.fromEntries(`खोल्या बसत नाहीत. उपलब्ध जागा (फूट)|कमरे नहीं आते। उपलब्ध जगह (फुट)|Rooms do not fit. Available space (ft)
+किमान लागणारी जागा (फूट)|कम से कम जगह (फुट)|Minimum space needed (ft)
+BHK, पार्किंग, गार्डन, पूल किंवा मोकळी जागा कमी करा.|BHK, पार्किंग, बगीचा, पूल या खाली जगह घटाएं।|Reduce BHK, parking, garden, pool or setback.
+जागा कमी असल्याने खोल्या लहान केल्या आहेत.|जगह कम होने से कमरे छोटे किए हैं।|Rooms were made smaller to fit.`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
