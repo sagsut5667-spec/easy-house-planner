@@ -291,6 +291,7 @@ function resizeCanvas() {
   canvas.height = rect.height * ratio;
 
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  fitPlot();
   redraw();
 }
 
@@ -621,6 +622,15 @@ function drawItem(it, preview) {
   ctx.restore();
 }
 
+// प्लॉट कॅनवासभर बसवा
+function fitPlot() {
+  const plot = drawings.filter((d) => d.tool === "plot");
+  if (!plot.length || !canvas?.clientWidth) return;
+  const mx = Math.max(...plot.flatMap((d) => [d.x1, d.x2]));
+  const my = Math.max(...plot.flatMap((d) => [d.y1, d.y2]));
+  pxPerFt = Math.max(3, Math.min((canvas.clientWidth - ORIGIN.x - 20) / mx, (canvas.clientHeight - ORIGIN.y - 20) / my));
+}
+
 function redraw() {
   if (!ctx || !canvas) return;
   const W = canvas.clientWidth;
@@ -669,6 +679,7 @@ function undoDrawing() {
 }
 
 function updateSummary() {
+  renderSizeList();
   const el = $("plan-summary");
   if (!el) return;
   const list = (t) => drawings.filter((d) => d.tool === t);
@@ -744,6 +755,35 @@ function injectDrawingTools() {
   updateSummary();
 }
 
+// दोन वर्तुळांचे छेदबिंदू
+function circleCross(p, r, q, t) {
+  const d = Math.hypot(q.x - p.x, q.y - p.y);
+  if (!d || d > r + t || d < Math.abs(r - t)) return [];
+  const a = (r * r - t * t + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, r * r - a * a));
+  const ux = (q.x - p.x) / d;
+  const uy = (q.y - p.y) / d;
+  return [1, -1].map((k) => ({ x: p.x + a * ux - k * h * uy, y: p.y + a * uy + k * h * ux }));
+}
+
+// समोर-डावा, समोर-उजवा, मागचा-उजवा, मागचा-डावा
+function plotPoints(front, back, left, right, diag) {
+  const A = { x: 0, y: 0 };
+  const B = { x: front, y: 0 };
+  let C;
+  let D;
+  if (diag) {
+    C = circleCross(A, diag, B, right).find((p) => p.y > 0);
+    D = C && circleCross(A, left, C, back).find((p) => C.x * p.y - C.y * p.x > 0);
+  } else {
+    D = { x: 0, y: left }; // कर्ण नसेल तर समोरचा डावा कोपरा ९०°
+    C = circleCross(D, back, B, right).sort((p, q) => q.x + q.y - p.x - p.y)[0];
+  }
+  if (!C || !D) return null;
+  const min = Math.min(0, C.x, D.x);
+  return [A, B, C, D].map((p) => ({ x: p.x - min, y: p.y }));
+}
+
 // Create plot outline (खऱ्या फुटांत)
 function createPlot() {
   if (!currentUser) {
@@ -760,15 +800,12 @@ function createPlot() {
   }
   if (!canvas || !ctx) setupCanvas();
 
-  const H = Math.min(left, right);
-  const cx = Math.max(front, back) / 2;
-  pxPerFt = Math.max(6, Math.min(40, (canvas.clientWidth - 60) / Math.max(front, back), (canvas.clientHeight - 60) / H));
-  const P = [
-    { x: cx - front / 2, y: 0 },
-    { x: cx + front / 2, y: 0 },
-    { x: cx + back / 2, y: H },
-    { x: cx - back / 2, y: H }
-  ];
+  const P = plotPoints(front, back, left, right, Number($("plot-diagonal")?.value) || 0);
+  if (!P) {
+    showMessage("ही मापे जुळत नाहीत. बाजू आणि कर्ण पुन्हा तपासा.", true);
+    alert("ही मापे जुळत नाहीत. बाजू आणि कर्ण पुन्हा तपासा.");
+    return;
+  }
   const names = [fmt(front), fmt(right), fmt(back), fmt(left)];
   undoStack.push([...drawings]);
   drawings = P.map((p, i) => {
@@ -1148,11 +1185,11 @@ function setupFullscreen() {
 setupFullscreen();
 
 // ===== व्यावसायिक प्रोफाइल =====
-const ROLES = ["दुकानदार", "कॉन्ट्रॅक्टर", "मजूर", "इंजिनियर", "सर्व्हिस"];
+const ROLES = ["आर्किटेक्ट","इंजिनियर","इंटिरियर डिझायनर","सर्व्हेअर","वास्तु सल्लागार","कॉन्ट्रॅक्टर","गवंडी","मजूर","बिगारी","पाया खोदणारे","JCB मालक","सेंट्रिंग","स्टील फिटर","बोअरवेल","सुतार","फर्निचर","पेंटर","POP / सीलिंग","टाइल्स / ग्रॅनाइट","वेल्डर / फॅब्रिकेटर","काच / अॅल्युमिनियम","वॉटरप्रूफिंग","इलेक्ट्रिशियन","प्लंबर","सोलर","CCTV","AC","लिफ्ट","पेस्ट कंट्रोल","साफसफाई","दुकानदार","सिमेंट / स्टील दुकान","वीट / वाळू / खडी","हार्डवेअर","सॅनिटरी","इलेक्ट्रिकल दुकान","रंग दुकान","पाणी टँकर","मालवाहतूक","सर्व्हिस","इतर काम"];
 function setupDirectory() {
   const planner = $("planner");
   if (!planner || $("dir-card")) return;
-  const opts = ROLES.map((r) => `<option>${r}</option>`).join("");
+  const opts = ROLES.map((r) => `<option value="${r}">${r}</option>`).join("");
   const card = document.createElement("div");
   card.id = "dir-card";
   card.className = "card";
@@ -1166,10 +1203,12 @@ function setupDirectory() {
       <label><input type="checkbox" name="is_public"> माझे नाव, गाव, माहिती व मोबाईल इतर लॉगिन युजर्सना दाखवा</label>
       <button type="submit">प्रोफाइल जतन करा</button>
     </form>
+    <p id="dir-status"></p>
+    <button type="button" id="dir-wa" hidden>WhatsApp वर कोड पाठवा</button>
     <h2>शोधा</h2>
     <select id="dir-role">${opts}</select>
     <button type="button" id="dir-search">शोधा</button>
-    <div id="dir-list"></div>`;
+    <div id="dir-list" data-noi18n></div>`;
   planner.appendChild(card);
   const form = card.querySelector("#dir-form");
 
@@ -1184,6 +1223,7 @@ function setupDirectory() {
     showMessage(error ? error.message : "प्रोफाइल जतन झाले.", !!error);
     if (!error) alert("प्रोफाइल जतन झाले.");
     else alert(error.message);
+    if (!error) form.dispatchEvent(new Event("saved"));
   };
 
   card.querySelector("#dir-search").onclick = async () => {
@@ -1202,14 +1242,29 @@ function setupDirectory() {
     });
   };
 
+  const state = card.querySelector("#dir-status");
+  const wa = card.querySelector("#dir-wa");
+  const showStatus = (d) => {
+    const text = { pending: "⏳ प्रतीक्षेत", approved: "✔ Verified", rejected: "✖ नाकारले" }[d?.status];
+    state.textContent = text ? tr(text) + (d.reject_reason ? `: ${d.reject_reason}` : "") : "";
+    wa.hidden = d?.status !== "pending";
+    wa.onclick = () => openWhatsApp(`EHP verification ${d.verify_code}`);
+  };
+  form.addEventListener("saved", async () => {
+    const { data } = await supabase.from("directory").select("*").eq("user_id", currentUser.id).maybeSingle();
+    showStatus(data);
+  });
+
   // लॉगिननंतर आधी भरलेले प्रोफाइल फॉर्ममध्ये दाखवा
   supabase.auth.onAuthStateChange((_event, session) => {
     form.reset();
+    showStatus(null);
     card.querySelector("#dir-list").textContent = "";
     if (!session) return;
     setTimeout(async () => {
       const { data } = await supabase.from("directory").select("*").eq("user_id", session.user.id).maybeSingle();
       if (!data) return;
+      showStatus(data);
       ["role", "name", "city", "phone", "about"].forEach((k) => { form.elements[k].value = data[k] || ""; });
       form.elements.is_public.checked = data.is_public;
     }, 0);
@@ -1278,7 +1333,7 @@ function setupConstruction() {
     const rate = (k) => Number(card.querySelector(`[data-rate="${k}"]`).value) || 0;
     const total = Object.keys(q).reduce((t, k) => t + Math.ceil(q[k]) * rate(k), rate("labour") + rate("other"));
     const n = (k) => Math.ceil(q[k]).toLocaleString("en-IN");
-    card.querySelector("#calc-out").textContent = `विटा: ${n("brick")}\nसिमेंट: ${n("cement")} गोणी\nवाळू: ${n("sand")} घनफूट\nखडी: ${n("agg")} घनफूट\nस्टील: ${n("steel")} kg\nएकूण खर्च: ₹${total.toLocaleString("en-IN")}\n(ढोबळ अंदाज. स्लॅब, जिना, PCC धरलेले नाहीत.)`;
+    card.querySelector("#calc-out").textContent = `${tr("विटा")}: ${n("brick")}\n${tr("सिमेंट")}: ${n("cement")} ${tr("गोणी")}\n${tr("वाळू")}: ${n("sand")} ft³\n${tr("खडी")}: ${n("agg")} ft³\n${tr("स्टील")}: ${n("steel")} kg\n${tr("एकूण खर्च")}: ₹${total.toLocaleString("en-IN")}\n${tr("ढोबळ अंदाज. स्लॅब, जिना, PCC धरलेले नाहीत.")}`;
   };
 
   let done = {};
@@ -1348,8 +1403,291 @@ function setupSheets() {
     if (e.target.closest(".tool-button")) card.classList.remove("tools-open");
   });
   $("create-plot")?.addEventListener("click", () => {
-    if (drawings.some((d) => d.tool === "plot")) closeSheets();
+    if (!drawings.some((d) => d.tool === "plot")) return;
+    closeSheets();
+    card.classList.remove("tools-open");
+    if (!card.classList.contains("fs-mode")) $("fs-btn").click();
+    setTimeout(resizeCanvas, 150);
   });
   $("fs-btn").addEventListener("click", closeSheets);
 }
 setupSheets();
+
+(() => {
+  const right = $("plot-right");
+  if (!right || $("plot-diagonal")) return;
+  const box = document.createElement("label");
+  box.style.cssText = "display:block;margin:8px 0";
+  box.innerHTML = `कर्ण: समोरचा डावा ते मागचा उजवा कोपरा (फूट)
+    <input id="plot-diagonal" type="number" min="0.1" step="0.1" placeholder="उदा. 38">`;
+  (right.closest(".measurement-grid") || right.parentElement).after(box);
+})();
+
+// ===== भाषा: नवीन मजकूर =====
+const WORDS = Object.fromEntries(`भिंत|दीवार|Wall
+दरवाजा|दरवाजा|Door
+खिडकी|खिड़की|Window
+खोली|कमरा|Room
+कॉलम|कॉलम|Column
+बीम|बीम|Beam
+फुटिंग|फुटिंग|Footing
+फाउंडेशन|फाउंडेशन|Foundation
+हलवा|खिसकाएं|Move
+पुसा|मिटाएं|Erase
+कॉपी|कॉपी|Copy
+फिरवा|घुमाएं|Rotate
+ऑफसेट|ऑफसेट|Offset
+भिंत जाडी|दीवार मोटाई|Wall thickness
+कॉलम (इंच)|कॉलम (इंच)|Column (in)
+बीम (इंच)|बीम (इंच)|Beam (in)
+फुटिंग (फूट)|फुटिंग (फुट)|Footing (ft)
+फाउंडेशन रुंदी|नींव चौड़ाई|Foundation width
+अचूक लांबी (फूट)|सही लंबाई (फुट)|Exact length (ft)
+कोन (अंश)|कोण (डिग्री)|Angle (deg)
+कोन: ऑटो|कोण: ऑटो|Angle: Auto
+कोन: मॅन्युअल|कोण: मैनुअल|Angle: Manual
+⛶ पूर्ण स्क्रीन|⛶ फुल स्क्रीन|⛶ Full screen
+✕ बंद करा|✕ बंद करें|✕ Close
+⟳ उभा / आडवा|⟳ खड़ा / आड़ा|⟳ Rotate screen
+📏 साईज|📏 साइज|📏 Size
+📐 प्लॉट|📐 प्लॉट|📐 Plot
+👤 प्रोफाइल|👤 प्रोफाइल|👤 Profile
+🧮 अंदाज|🧮 अनुमान|🧮 Estimate
+⚙️ खाते|⚙️ खाता|⚙️ Account
+📋 यादी|📋 सूची|📋 List
+💬 मदत|💬 मदद|💬 Help
+माझे व्यावसायिक प्रोफाइल|मेरी प्रोफाइल|My work profile
+नाव / दुकानाचे नाव|नाम / दुकान का नाम|Name / shop name
+गाव / शहर|गांव / शहर|Village / city
+१० अंकी मोबाईल|10 अंकों का मोबाइल|10-digit mobile
+कामाची माहिती|काम की जानकारी|About your work
+माझे नाव, गाव, माहिती व मोबाईल इतर लॉगिन युजर्सना दाखवा|मेरी जानकारी और मोबाइल अन्य यूज़र्स को दिखाएं|Show my details and mobile to other users
+प्रोफाइल जतन करा|प्रोफाइल सेव करें|Save profile
+प्रोफाइल जतन झाले.|प्रोफाइल सेव हो गई।|Profile saved.
+WhatsApp वर कोड पाठवा|WhatsApp पर कोड भेजें|Send code on WhatsApp
+⏳ प्रतीक्षेत|⏳ प्रतीक्षा में|⏳ Pending
+✖ नाकारले|✖ अस्वीकृत|✖ Rejected
+शोधा|खोजें|Search
+कोणी सापडले नाही.|कोई नहीं मिला।|No one found.
+साहित्य आणि खर्च अंदाज|सामग्री और खर्च अनुमान|Material and cost estimate
+भिंतीची उंची (फूट)|दीवार की ऊंचाई (फुट)|Wall height (ft)
+कॉलमची उंची (फूट)|कॉलम की ऊंचाई (फुट)|Column height (ft)
+वीट (प्रति नग) ₹|ईंट (प्रति नग) ₹|Brick (each) ₹
+सिमेंट (प्रति गोणी) ₹|सीमेंट (प्रति बोरी) ₹|Cement (per bag) ₹
+वाळू (प्रति घनफूट) ₹|रेत (प्रति घनफुट) ₹|Sand (per ft³) ₹
+खडी (प्रति घनफूट) ₹|गिट्टी (प्रति घनफुट) ₹|Aggregate (per ft³) ₹
+स्टील (प्रति kg) ₹|स्टील (प्रति kg) ₹|Steel (per kg) ₹
+मजुरी (एकूण) ₹|मजदूरी (कुल) ₹|Labour (total) ₹
+सेवा व फिनिशिंग (एकूण) ₹|सेवा व फिनिशिंग (कुल) ₹|Services and finishing (total) ₹
+अंदाज काढा|अनुमान निकालें|Calculate
+विटा|ईंटें|Bricks
+सिमेंट|सीमेंट|Cement
+गोणी|बोरी|bags
+वाळू|रेत|Sand
+खडी|गिट्टी|Aggregate
+स्टील|स्टील|Steel
+एकूण खर्च|कुल खर्च|Total cost
+ढोबळ अंदाज. स्लॅब, जिना, PCC धरलेले नाहीत.|मोटा अनुमान। स्लैब, सीढ़ी, PCC शामिल नहीं।|Rough estimate. Slab, stairs and PCC not included.
+कामांची यादी|काम की सूची|Work checklist
+पाया|नींव|Foundation work
+ढाचा|ढांचा|Structure
+भिंती|दीवारें|Walls
+सेवा|सेवाएं|Services
+फिनिशिंग|फिनिशिंग|Finishing
+खोदकाम|खुदाई|Excavation
+प्लिंथ बीम|प्लिंथ बीम|Plinth beam
+स्लॅब|स्लैब|Slab
+जिना|सीढ़ी|Stairs
+लिंटल|लिंटल|Lintel
+छज्जा|छज्जा|Chajja
+वीट/ब्लॉक काम|ईंट/ब्लॉक काम|Brick/block work
+प्लास्टर|प्लास्टर|Plaster
+वॉटरप्रूफिंग|वॉटरप्रूफिंग|Waterproofing
+प्लंबिंग|प्लंबिंग|Plumbing
+इलेक्ट्रिकल|इलेक्ट्रिकल|Electrical
+ड्रेनेज|ड्रेनेज|Drainage
+सेप्टिक टँक|सेप्टिक टैंक|Septic tank
+पाण्याची टाकी|पानी की टंकी|Water tank
+फरशी|फर्श|Flooring
+दरवाजे-खिडक्या|दरवाजे-खिड़कियां|Doors and windows
+रंगकाम|पेंटिंग|Painting
+ग्रिल|ग्रिल|Grill
+कर्ण: समोरचा डावा ते मागचा उजवा कोपरा (फूट)|विकर्ण: सामने बायां से पीछे दायां कोना (फुट)|Diagonal: front-left to back-right (ft)
+आर्किटेक्ट|आर्किटेक्ट|Architect
+इंजिनियर|इंजीनियर|Engineer
+इंटिरियर डिझायनर|इंटीरियर डिज़ाइनर|Interior designer
+सर्व्हेअर|सर्वेयर|Surveyor
+वास्तु सल्लागार|वास्तु सलाहकार|Vastu consultant
+कॉन्ट्रॅक्टर|ठेकेदार|Contractor
+गवंडी|राजमिस्त्री|Mason
+मजूर|मजदूर|Labourer
+बिगारी|बेलदार|Helper
+पाया खोदणारे|नींव खुदाई|Excavation workers
+JCB मालक|JCB मालिक|JCB owner
+सेंट्रिंग|सेंटरिंग|Centering
+स्टील फिटर|सरिया फिटर|Steel fitter
+बोअरवेल|बोरवेल|Borewell
+सुतार|बढ़ई|Carpenter
+फर्निचर|फर्नीचर|Furniture
+पेंटर|पेंटर|Painter
+POP / सीलिंग|POP / सीलिंग|POP / Ceiling
+टाइल्स / ग्रॅनाइट|टाइल्स / ग्रेनाइट|Tiles / Granite
+वेल्डर / फॅब्रिकेटर|वेल्डर / फैब्रिकेटर|Welder / Fabricator
+काच / अॅल्युमिनियम|कांच / एल्युमिनियम|Glass / Aluminium
+इलेक्ट्रिशियन|इलेक्ट्रीशियन|Electrician
+प्लंबर|प्लंबर|Plumber
+सोलर|सोलर|Solar
+लिफ्ट|लिफ्ट|Lift
+पेस्ट कंट्रोल|पेस्ट कंट्रोल|Pest control
+साफसफाई|साफ-सफाई|Cleaning
+दुकानदार|दुकानदार|Shopkeeper
+सिमेंट / स्टील दुकान|सीमेंट / स्टील दुकान|Cement / steel shop
+वीट / वाळू / खडी|ईंट / रेत / गिट्टी|Brick / sand / aggregate
+हार्डवेअर|हार्डवेयर|Hardware
+सॅनिटरी|सैनिटरी|Sanitary
+इलेक्ट्रिकल दुकान|इलेक्ट्रिकल दुकान|Electrical shop
+रंग दुकान|पेंट दुकान|Paint shop
+पाणी टँकर|पानी टैंकर|Water tanker
+मालवाहतूक|माल ढुलाई|Transport
+सर्व्हिस|सर्विस|Service
+इतर काम|अन्य काम|Other work`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; }));
+function tr(text) {
+  const lang = $("language-select")?.value || "mr";
+  const key = String(text).trim();
+  const cut = key.indexOf(": ");
+  const hit = WORDS[key]?.[lang] || (cut > 0 && WORDS[key.slice(0, cut)]?.[lang] ? WORDS[key.slice(0, cut)][lang] + key.slice(cut) : null);
+  return hit ? String(text).replace(key, hit) : String(text);
+}
+const seen = new WeakMap();
+function put(node, prop, lang) {
+  let store = seen.get(node);
+  if (!store) seen.set(node, (store = {}));
+  const now = node[prop];
+  if (!store[prop] || store[prop].out !== now) store[prop] = { src: now, out: now };
+  const out = lang === "mr" ? store[prop].src : tr(store[prop].src);
+  store[prop].out = out;
+  if (out !== now) node[prop] = out;
+}
+function translateAll() {
+  const lang = $("language-select")?.value || "mr";
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (!n.parentElement.closest("[data-noi18n], script")) put(n, "nodeValue", lang);
+  }
+  document.querySelectorAll("input[placeholder], textarea[placeholder]").forEach((el) => put(el, "placeholder", lang));
+}
+
+// ===== WhatsApp: येथे तुमचा 10 अंकी नंबर टाका =====
+const OWNER_WA = "9975401708";
+function openWhatsApp(message) {
+  if (!OWNER_WA) return alert("WhatsApp नंबर अजून जोडलेला नाही.");
+  window.open(`https://wa.me/91${OWNER_WA}?text=${encodeURIComponent(message)}`, "_blank", "noopener");
+}
+
+// ===== डावीकडे साधने, उजवीकडे साईज यादी =====
+function renderSizeList() {
+  const el = $("size-list");
+  if (!el) return;
+  const count = {};
+  drawings.forEach((d) => {
+    if (d.tool === "plot") return;
+    const size = Array.isArray(d.size) ? ` ${d.size[0]}x${d.size[1]}` : "";
+    const key = `${d.tool}|${size}`;
+    count[key] ??= { n: 0, len: 0 };
+    count[key].n += 1;
+    count[key].len += Math.hypot(d.x2 - d.x1, d.y2 - d.y1);
+  });
+  const names = { wall: "भिंत", door: "दरवाजा", window: "खिडकी", room: "खोली", column: "कॉलम", beam: "बीम", footing: "फुटिंग", foundation: "फाउंडेशन" };
+  el.textContent = "";
+  Object.entries(count).forEach(([key, v]) => {
+    const [tool, size] = key.split("|");
+    const line = document.createElement("p");
+    const amount = ["wall", "beam", "foundation"].includes(tool) ? fmt(v.len) : `× ${v.n}`;
+    line.textContent = `${tr(names[tool])}${size} ${amount}`;
+    line.style.borderLeft = `4px solid ${COLORS[tool]}`;
+    el.appendChild(line);
+  });
+}
+
+(function setupWorkspace() {
+  const holder = document.querySelector(".canvas-container");
+  const tools = $("draw-wall")?.parentElement;
+  const nav = $("app-nav");
+  if (!holder || !tools || !nav) return;
+  const space = document.createElement("div");
+  space.className = "workspace";
+  holder.before(space);
+  const list = document.createElement("div");
+  list.id = "size-list";
+  list.setAttribute("data-noi18n", "");
+  space.append(tools, holder, list);
+  nav.firstElementChild.textContent = "📏 साईज";
+
+  const add = (text, fn) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    b.onclick = fn;
+    nav.appendChild(b);
+  };
+  add("📋 यादी", () => { list.hidden = !list.hidden; });
+  add("💬 मदत", () => openWhatsApp("Easy House Planner help"));
+
+  const main = $("language-select");
+  if (main) {
+    const pick = main.cloneNode(true);
+    pick.removeAttribute("id");
+    pick.value = main.value;
+    pick.setAttribute("data-noi18n", "");
+    pick.onchange = () => { main.value = pick.value; main.dispatchEvent(new Event("change")); };
+    main.addEventListener("change", () => {
+      pick.value = main.value;
+      translateAll();
+      renderSizeList();
+      $("calc-out").textContent = "";
+    });
+    nav.appendChild(pick);
+  }
+  const rawAlert = window.alert.bind(window);
+  window.alert = (m) => rawAlert(tr(m));
+  new MutationObserver(translateAll).observe(document.body, { childList: true, subtree: true, characterData: true });
+  translateAll();
+  renderSizeList();
+})();
+
+// ===== ॲडमिन: प्रतीक्षेतील प्रोफाइल =====
+async function loadPendingProfiles() {
+  const host = $("user-card");
+  if (!host) return;
+  $("admin-profiles")?.remove();
+  if (!currentUser) return;
+  let items;
+  try {
+    ({ items } = await api("/api/admin-profiles", { action: "list" }));
+  } catch (e) { return; }
+  if (!items) return;
+  $("admin-profiles")?.remove();
+  const box = document.createElement("div");
+  box.id = "admin-profiles";
+  box.textContent = `प्रतीक्षेतील प्रोफाइल (${items.length})`;
+  items.forEach((p) => {
+    const row = document.createElement("p");
+    row.setAttribute("data-noi18n", "");
+    row.textContent = `${p.name}, ${p.role}, ${p.city}, ${p.phone}, ${p.verify_code} `;
+    [["approve", "मंजूर"], ["reject", "नाकारा"]].forEach(([action, name]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = name;
+      b.onclick = async () => {
+        const reason = action === "reject" ? prompt("कारण") : "";
+        if (reason === null) return;
+        await api("/api/admin-profiles", { action, reason, id: p.user_id, stamp: p.updated_at });
+        loadPendingProfiles();
+      };
+      row.appendChild(b);
+    });
+    box.appendChild(row);
+  });
+  host.appendChild(box);
+}
+supabase.auth.onAuthStateChange(() => setTimeout(loadPendingProfiles, 0));
