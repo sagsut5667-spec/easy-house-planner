@@ -14,6 +14,8 @@ let currentProjectId = null;
 let currentTool = "wall";
 let drawings = [];
 let canvasOpened = false;
+let autoMade = false;
+let viewOnly = null;
 let closeSheets = () => {};
 let undoStack = [];
 let canvas = null;
@@ -528,6 +530,7 @@ function label(x, y, text) {
 }
 
 function drawItem(it, preview) {
+  if (viewOnly && !preview && it.tool !== "plot" && it.tool !== viewOnly) return;
   if (it.tool === "label") {
     const p = toPx(it.x1, it.y1);
     label(p.x, p.y - 7, tr(it.name));
@@ -629,9 +632,12 @@ function drawItem(it, preview) {
 }
 
 // प्लॉट कॅनवासभर बसवा
+const HOME = { ...ORIGIN };
 function fitPlot() {
   const plot = drawings.filter((d) => d.tool === "plot");
   if (!plot.length || !canvas?.clientWidth) return;
+  ORIGIN.x = HOME.x;
+  ORIGIN.y = HOME.y;
   const mx = Math.max(...plot.flatMap((d) => [d.x1, d.x2]));
   const my = Math.max(...plot.flatMap((d) => [d.y1, d.y2]));
   pxPerFt = Math.max(3, Math.min((canvas.clientWidth - ORIGIN.x - 20) / mx, (canvas.clientHeight - ORIGIN.y - 20) / my));
@@ -1866,8 +1872,66 @@ function vastuScore(plan, box, facing) {
       drawings = [...drawings.filter((d) => d.tool === "plot"), ...plan.items];
       card.hidden = true;
       card.classList.remove("sheet");
+      autoMade = true;
+      viewOnly = null;
       updateSummary();
       resizeCanvas();
     };
   });
+})();
+
+// ===== ऑटो नकाशा: निवडलेल्या साधनाचेच भाग दाखवा =====
+document.addEventListener("click", (e) => {
+  const button = e.target.closest(".tool-button");
+  if (!button || !autoMade) return;
+  const tool = button.id.replace("draw-", "");
+  // तेच बटण पुन्हा दाबले किंवा संपादन साधन निवडले तर सर्व दाखवा
+  viewOnly = !COLORS[tool] || viewOnly === tool ? null : tool;
+  redraw();
+});
+
+// ===== दोन बोटांनी झूम आणि सरकवणे =====
+(function setupPinch() {
+  const holder = document.querySelector(".canvas-container");
+  if (!holder) return;
+  holder.style.touchAction = "none";
+  const fingers = new Map();
+  let last = null;
+  let pinching = false;
+  const state = () => {
+    const [a, b] = [...fingers.values()];
+    const r = canvas.getBoundingClientRect();
+    return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
+  };
+  holder.addEventListener("pointerdown", (e) => {
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size < 2) return;
+    pinching = true;
+    isDrawing = false;
+    last = state();
+    e.stopPropagation();
+    redraw();
+  }, true);
+  holder.addEventListener("pointermove", (e) => {
+    if (!fingers.has(e.pointerId)) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!pinching) return;
+    e.stopPropagation();
+    if (fingers.size < 2) return;
+    const now = state();
+    const next = Math.max(3, Math.min(120, pxPerFt * (now.d / (last.d || 1))));
+    const k = next / pxPerFt;
+    ORIGIN.x = now.x - (last.x - ORIGIN.x) * k;
+    ORIGIN.y = now.y - (last.y - ORIGIN.y) * k;
+    pxPerFt = next;
+    last = now;
+    redraw();
+  }, true);
+  const lift = (e) => {
+    fingers.delete(e.pointerId);
+    if (pinching) e.stopPropagation();
+    if (!fingers.size) pinching = false;
+  };
+  holder.addEventListener("pointerup", lift, true);
+  holder.addEventListener("pointercancel", lift, true);
 })();
