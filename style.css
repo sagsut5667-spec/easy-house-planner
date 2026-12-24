@@ -325,3 +325,10 @@ footer {
 #app-nav button, #app-nav select { flex: 1 1 22%; width: auto; }
 .workspace .canvas-container { position: relative; }
 .workspace .canvas-container canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* साधने वर, चौकोनी कॅनवास, साईज यादी खाली */
+.fs-mode .workspace, .workspace { flex-direction: column; flex: 0 0 auto; min-height: 0; }
+.fs-mode .workspace .drawing-tools, .workspace .drawing-tools { display: grid; grid-template-columns: repeat(5, 1fr); flex: 0 0 auto; max-height: none; overflow: visible; }
+.fs-mode .workspace .canvas-container, .workspace .canvas-container { flex: 0 0 auto; width: 100%; height: auto; min-height: 0; aspect-ratio: 1 / 1; }
+.fs-mode #size-list, #size-list { display: flex; flex-wrap: wrap; gap: 4px 10px; flex: 0 0 auto; max-height: none; }
+#size-list[hidden] { display: none; }
