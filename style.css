@@ -264,3 +264,26 @@ footer {
     grid-template-columns: 1fr;
   }
 }
+
+/* पूर्ण स्क्रीन */
+.fs-row { display: flex; gap: 8px; margin: 8px 0; }
+.fs-lock { overflow: hidden; }
+.fs-mode {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  max-width: none;
+  padding: 8px;
+  border-radius: 0;
+  background: #fff;
+  overflow: auto;
+}
+.fs-mode > * { flex-shrink: 0; }
+.fs-mode .canvas-container { flex: 1 0 60vh; height: auto; }
+.fs-mode > p:last-child { display: none; }
+@media (orientation: landscape) {
+  .fs-mode .canvas-container { flex-basis: 75vh; }
+}
