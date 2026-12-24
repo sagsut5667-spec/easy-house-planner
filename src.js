@@ -1691,3 +1691,11 @@ async function loadPendingProfiles() {
   host.appendChild(box);
 }
 supabase.auth.onAuthStateChange(() => setTimeout(loadPendingProfiles, 0));
+
+// पान उघडताना जतन केलेली भाषा सर्व बटणांना लावा
+(function restoreLanguage() {
+  const main = $("language-select");
+  if (!main) return;
+  main.value = localStorage.getItem("ehp-language") || "mr";
+  main.dispatchEvent(new Event("change"));
+})();
