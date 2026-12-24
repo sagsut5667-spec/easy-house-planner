@@ -243,7 +243,12 @@ function updateUserScreen() {
   if (planner) {
     const wasHidden = planner.hidden;
     planner.hidden = !currentUser;
-    if (currentUser && wasHidden) setTimeout(resizeCanvas, 50);
+    if (currentUser && wasHidden) setTimeout(() => {
+      const fs = $("fs-btn");
+      if (fs && !document.querySelector(".fs-mode")) fs.click(); // लॉगिननंतर कॅनवास उघडा
+      resizeCanvas();
+    }, 50);
+    if (!currentUser && document.querySelector(".fs-mode")) $("fs-btn")?.click(); // लॉगआउटवर बंद करा
   }
 
     if (currentUser) refreshMaps();
@@ -287,10 +292,12 @@ function resizeCanvas() {
 
 // ===== Drawing: real feet, AutoCAD-style but simple =====
 const PLAN_VERSION = 2;
+const COLORS = { plot: "#111111", wall: "#795548", door: "#ef6c00", window: "#1e88e5", room: "#8e24aa", column: "#d32f2f", beam: "#2e7d32", footing: "#c49000", foundation: "#757575" };
+const EDIT_TOOLS = { move: "हलवा", erase: "पुसा", copy: "कॉपी", rotate: "फिरवा", offset: "ऑफसेट" };
+let autoAngle = true;
 const SNAP = 0.25; // फूट = 3 इंच
 const ORIGIN = { x: 30, y: 30 };
 let pxPerFt = 15;
-let orthoOn = true;
 let isDrawing = false;
 let startPoint = null;
 
@@ -334,9 +341,16 @@ function endPoint(a, raw, tool, size) {
   let vx = raw.x - a.x;
   let vy = raw.y - a.y;
   if (tool === "room") return { x: a.x + vx, y: a.y + vy };
-  if (orthoOn) {
-    if (Math.abs(vx) >= Math.abs(vy)) vy = 0;
-    else vx = 0;
+  const typed = $("angle-input")?.value;
+  const drag = Math.hypot(vx, vy);
+  let ang = null;
+  if (autoAngle) ang = plotAngle(Math.atan2(vy, vx));
+  else if (typed) ang = (Number(typed) * Math.PI) / 180;
+  if (ang !== null) {
+    // ओढलेली लांबी निवडलेल्या कोनावर
+    const along = typed && !autoAngle ? drag : Math.abs(vx * Math.cos(ang) + vy * Math.sin(ang));
+    vx = along * Math.cos(ang);
+    vy = along * Math.sin(ang);
   }
   const fixed = tool === "door" || tool === "window" ? size : Number($("exact-length")?.value) || 0;
   let len = Math.hypot(vx, vy);
@@ -353,7 +367,8 @@ function buildItem(a, raw) {
   const tool = currentTool;
   const size = currentSize();
   if (tool === "column" || tool === "footing") {
-    return { tool, x1: a.x, y1: a.y, x2: a.x, y2: a.y, size };
+    const ang = autoAngle ? plotAngle(0) : (Number($("angle-input")?.value) || 0) * Math.PI / 180;
+    return { tool, x1: a.x, y1: a.y, x2: a.x, y2: a.y, size, ang };
   }
   const b = endPoint(a, raw, tool, size);
   if (Math.hypot(b.x - a.x, b.y - a.y) < SNAP) return null;
@@ -364,12 +379,19 @@ function startDrawing(event) {
   if (!currentUser || !canvas) return;
   isDrawing = true;
   startPoint = getCanvasPoint(event);
+  if (EDIT_TOOLS[currentTool]) {
+    picked = pickItem(startPoint);
+    if (picked < 0) { isDrawing = false; return; }
+  }
   canvas.setPointerCapture(event.pointerId);
 }
 
 function stopDrawing(event) {
   if (!isDrawing || !canvas) return;
-  const item = startPoint ? buildItem(startPoint, getCanvasPoint(event)) : null;
+  if (EDIT_TOOLS[currentTool]) {
+    if (event.type !== "pointercancel") applyEdit(getCanvasPoint(event));
+  }
+  const item = startPoint && !EDIT_TOOLS[currentTool] ? buildItem(startPoint, getCanvasPoint(event)) : null;
   if (item) {
     undoStack.push([...drawings]);
     drawings.push(item);
@@ -383,8 +405,101 @@ function stopDrawing(event) {
 function drawOnCanvas(event) {
   if (!isDrawing || !startPoint) return;
   redraw();
+  if (EDIT_TOOLS[currentTool]) {
+    const e = editedItem(getCanvasPoint(event));
+    if (e) drawItem(e, true);
+    return;
+  }
   const item = buildItem(startPoint, getCanvasPoint(event));
   if (item) drawItem(item, true);
+}
+
+// प्लॉट बाजू किंवा तिच्या काटकोनातील सर्वात जवळचा कोन
+function plotAngle(raw) {
+  const edges = drawings.filter((d) => d.tool === "plot");
+  const bases = edges.length ? edges.map((d) => Math.atan2(d.y2 - d.y1, d.x2 - d.x1)) : [0];
+  const q = Math.PI / 2;
+  let best = 0;
+  let diff = Infinity;
+  bases.forEach((base) => {
+    const c = base + Math.round((raw - base) / q) * q;
+    if (Math.abs(c - raw) < diff) { diff = Math.abs(c - raw); best = c; }
+  });
+  return best;
+}
+
+let picked = -1;
+
+function turn(p, c, t) {
+  const x = p.x - c.x;
+  const y = p.y - c.y;
+  return { x: c.x + x * Math.cos(t) - y * Math.sin(t), y: c.y + x * Math.sin(t) + y * Math.cos(t) };
+}
+
+function segDist(p, a, b) {
+  const x = b.x - a.x;
+  const y = b.y - a.y;
+  const k = Math.max(0, Math.min(1, ((p.x - a.x) * x + (p.y - a.y) * y) / (x * x + y * y || 1)));
+  return Math.hypot(p.x - a.x - k * x, p.y - a.y - k * y);
+}
+
+function pickItem(p) {
+  let best = -1;
+  let min = 16 / pxPerFt;
+  drawings.forEach((d, i) => {
+    if (d.tool === "plot") return;
+    let dist = segDist(p, { x: d.x1, y: d.y1 }, { x: d.x2, y: d.y2 });
+    if (d.tool === "room") {
+      const q = turn(p, { x: (d.x1 + d.x2) / 2, y: (d.y1 + d.y2) / 2 }, -(d.ang || 0));
+      const c = [{ x: d.x1, y: d.y1 }, { x: d.x2, y: d.y1 }, { x: d.x2, y: d.y2 }, { x: d.x1, y: d.y2 }];
+      dist = Math.min(...c.map((a, j) => segDist(q, a, c[(j + 1) % 4])));
+    }
+    if (dist <= min) { min = dist; best = i; }
+  });
+  return best;
+}
+
+function editedItem(end) {
+  const d = drawings[picked];
+  if (!d) return null;
+  const shift = (x, y) => ({ ...d, x1: d.x1 + x, y1: d.y1 + y, x2: d.x2 + x, y2: d.y2 + y });
+  const dx = end.x - startPoint.x;
+  const dy = end.y - startPoint.y;
+  if (currentTool === "move" || currentTool === "copy") return dx || dy ? shift(dx, dy) : null;
+  if (currentTool === "rotate") {
+    const t = ((Number($("angle-input")?.value) || 90) * Math.PI) / 180;
+    if (d.tool === "room" || d.tool === "column" || d.tool === "footing") return { ...d, ang: (d.ang || 0) + t };
+    const c = { x: (d.x1 + d.x2) / 2, y: (d.y1 + d.y2) / 2 };
+    const a = turn({ x: d.x1, y: d.y1 }, c, t);
+    const b = turn({ x: d.x2, y: d.y2 }, c, t);
+    return { ...d, x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+  }
+  if (currentTool === "offset") {
+    const len = Math.hypot(d.x2 - d.x1, d.y2 - d.y1);
+    if (!len || d.tool === "room") return null;
+    const nx = -(d.y2 - d.y1) / len;
+    const ny = (d.x2 - d.x1) / len;
+    const side = dx * nx + dy * ny;
+    const dist = Number($("exact-length")?.value) || Math.abs(side);
+    if (!side || !dist) return null;
+    return shift(nx * dist * Math.sign(side), ny * dist * Math.sign(side));
+  }
+  return null;
+}
+
+function applyEdit(end) {
+  if (picked < 0) return;
+  const next = [...drawings];
+  if (currentTool === "erase") next.splice(picked, 1);
+  else {
+    const e = editedItem(end);
+    if (!e) return;
+    if (currentTool === "copy" || currentTool === "offset") next.push(e);
+    else next[picked] = e;
+  }
+  undoStack.push([...drawings]);
+  drawings = next;
+  picked = -1;
 }
 
 function lineBetween(a, b) {
@@ -412,38 +527,57 @@ function drawItem(it, preview) {
   const b = toPx(it.x2, it.y2);
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   const len = Math.hypot(it.x2 - it.x1, it.y2 - it.y1);
-  const blue = "#1976d2";
+  const color = COLORS[it.tool] || "#222";
   ctx.save();
   ctx.setLineDash([]);
+  if (preview) ctx.globalAlpha = 0.6;
+  if (it.ang) {
+    ctx.translate(mid.x, mid.y);
+    ctx.rotate(it.ang);
+    ctx.translate(-mid.x, -mid.y);
+  }
 
   if (it.tool === "wall") {
-    ctx.strokeStyle = preview ? blue : "#202020";
+    ctx.strokeStyle = color;
     ctx.lineWidth = Math.max(2, it.size * pxPerFt);
     lineBetween(a, b);
     label(mid.x, mid.y - 12, fmt(len));
   } else if (it.tool === "foundation") {
     ctx.globalAlpha = 0.55;
-    ctx.strokeStyle = preview ? blue : "#8d6e63";
+    ctx.strokeStyle = color;
     ctx.lineWidth = Math.max(2, it.size * pxPerFt);
     lineBetween(a, b);
     ctx.globalAlpha = 1;
     label(mid.x, mid.y - 12, `${fmt(len)} (F ${fmt(it.size)})`);
   } else if (it.tool === "beam") {
-    ctx.setLineDash([7, 4]);
-    ctx.strokeStyle = preview ? blue : "#1565c0";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = preview ? 0.35 : 0.55;
+    ctx.lineWidth = Math.max(3, (it.size[0] / 12) * pxPerFt);
     lineBetween(a, b);
-    label(mid.x, mid.y - 12, `${fmt(len)} (${it.size[0]}x${it.size[1]})`);
+    ctx.globalAlpha = 1;
+    // पट्ट्याच्या कडा आणि तिरप्या रेषा
+    const L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
+    const h = ctx.lineWidth / 2;
+    const at = (d, side) => ({ x: a.x + u.x * d - u.y * side, y: a.y + u.y * d + u.x * side });
+    ctx.lineWidth = 1.5;
+    lineBetween(at(0, h), at(L, h));
+    lineBetween(at(0, -h), at(L, -h));
+    lineBetween(at(0, h), at(0, -h));
+    lineBetween(at(L, h), at(L, -h));
+    for (let d = 0; d + h <= L; d += 8) lineBetween(at(d, -h), at(d + h, h));
+    const deg = Math.round((Math.atan2(it.y2 - it.y1, it.x2 - it.x1) * 180) / Math.PI);
+    label(mid.x, mid.y - 12, `${fmt(len)} (${it.size[0]}"x${it.size[1]}") ${deg}°`);
   } else if (it.tool === "plot") {
     ctx.setLineDash([10, 5]);
-    ctx.strokeStyle = "#555";
+    ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     lineBetween(a, b);
     label(mid.x, mid.y - 12, it.text || fmt(len));
   } else if (it.tool === "door") {
     const L = Math.hypot(b.x - a.x, b.y - a.y);
     const ang = Math.atan2(b.y - a.y, b.x - a.x);
-    ctx.strokeStyle = preview ? blue : "#6d4c41";
+    ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     lineBetween(a, b);
     ctx.beginPath();
@@ -455,27 +589,27 @@ function drawItem(it, preview) {
     const L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     const nx = (-(b.y - a.y) / L) * 3;
     const ny = ((b.x - a.x) / L) * 3;
-    ctx.strokeStyle = preview ? blue : "#0288d1";
+    ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     lineBetween({ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny });
     lineBetween({ x: a.x - nx, y: a.y - ny }, { x: b.x - nx, y: b.y - ny });
     label(mid.x, mid.y - 12, fmt(len));
   } else if (it.tool === "room") {
-    ctx.strokeStyle = preview ? blue : "#555";
+    ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
     label(mid.x, mid.y, `${fmt(Math.abs(it.x2 - it.x1))} x ${fmt(Math.abs(it.y2 - it.y1))}`);
   } else if (it.tool === "column") {
     const w = Math.max(6, (it.size[0] / 12) * pxPerFt);
     const h = Math.max(6, (it.size[1] / 12) * pxPerFt);
-    ctx.fillStyle = preview ? blue : "#d32f2f";
+    ctx.fillStyle = color;
     ctx.fillRect(a.x - w / 2, a.y - h / 2, w, h);
     label(a.x, a.y - h / 2 - 8, `${it.size[0]}x${it.size[1]}`);
   } else if (it.tool === "footing") {
     const w = it.size[0] * pxPerFt;
     const h = it.size[1] * pxPerFt;
     ctx.setLineDash([6, 4]);
-    ctx.strokeStyle = preview ? blue : "#2e7d32";
+    ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.strokeRect(a.x - w / 2, a.y - h / 2, w, h);
     label(a.x, a.y + h / 2 + 9, `${it.size[0]}'x${it.size[1]}'`);
@@ -510,6 +644,8 @@ function fillSizes() {
   const s = $("size-select");
   if (!s) return;
   const cfg = TOOL_SIZES[currentTool];
+  if (!cfg) { s.hidden = true; return; }
+  s.hidden = false;
   s.innerHTML = cfg.opts.map((o, i) => `<option value="${i}">${cfg.label}: ${o[1]}</option>`).join("");
   s.value = String(cfg.def);
 }
@@ -574,15 +710,29 @@ function injectDrawingTools() {
   bar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin:8px 0";
   bar.innerHTML = `<select id="size-select"></select>
     <input id="exact-length" type="number" min="0" step="0.25" inputmode="decimal" placeholder="अचूक लांबी (फूट)">
-    <button type="button" id="ortho-btn">सरळ रेषा: चालू</button>
+    <button type="button" id="ortho-btn">कोन: ऑटो</button>
+    <input id="angle-input" type="number" step="1" inputmode="numeric" placeholder="कोन (अंश)">
     <button type="button" id="zoom-out">−</button><button type="button" id="zoom-in">＋</button>`;
   holder.before(bar);
+  Object.entries(EDIT_TOOLS).forEach(([tool, name]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.id = `draw-${tool}`;
+    b.className = "tool-button";
+    b.textContent = name;
+    b.onclick = () => chooseTool(tool);
+    toolRow?.appendChild(b);
+  });
+  Object.keys(COLORS).forEach((t) => {
+    const b = $(`draw-${t}`);
+    if (b) b.style.borderBottom = `5px solid ${COLORS[t]}`;
+  });
   const summary = document.createElement("p");
   summary.id = "plan-summary";
   holder.after(summary);
   $("ortho-btn").onclick = () => {
-    orthoOn = !orthoOn;
-    $("ortho-btn").textContent = `सरळ रेषा: ${orthoOn ? "चालू" : "बंद"}`;
+    autoAngle = !autoAngle;
+    $("ortho-btn").textContent = `कोन: ${autoAngle ? "ऑटो" : "मॅन्युअल"}`;
   };
   $("zoom-in").onclick = () => { pxPerFt = Math.min(60, pxPerFt * 1.25); redraw(); };
   $("zoom-out").onclick = () => { pxPerFt = Math.max(5, pxPerFt / 1.25); redraw(); };
@@ -947,3 +1097,203 @@ async function startApp() {
 }
 
 startApp();
+
+// ===== पूर्ण स्क्रीन + उभा/आडवा =====
+function setupFullscreen() {
+  const holder = document.querySelector(".canvas-container");
+  const card = holder?.parentElement;
+  if (!card || document.getElementById("fs-btn")) return;
+
+  const row = document.createElement("div");
+  row.className = "fs-row";
+  row.innerHTML = `<button type="button" id="fs-btn">⛶ पूर्ण स्क्रीन</button>
+    <button type="button" id="rotate-btn" hidden>⟳ उभा / आडवा</button>`;
+  holder.before(row);
+  const fsBtn = row.querySelector("#fs-btn");
+  const rotBtn = row.querySelector("#rotate-btn");
+
+  const setFull = async (on) => {
+    card.classList.toggle("fs-mode", on);
+    document.body.classList.toggle("fs-lock", on);
+    fsBtn.textContent = on ? "✕ बंद करा" : "⛶ पूर्ण स्क्रीन";
+    rotBtn.hidden = !on;
+    try {
+      if (on) await document.documentElement.requestFullscreen?.();
+      else {
+        screen.orientation?.unlock?.();
+        if (document.fullscreenElement) await document.exitFullscreen();
+      }
+    } catch (e) { /* iPhone वर फक्त CSS पूर्ण स्क्रीन */ }
+    setTimeout(resizeCanvas, 100);
+  };
+
+  fsBtn.onclick = () => setFull(!card.classList.contains("fs-mode"));
+  rotBtn.onclick = async () => {
+    const next = screen.orientation?.type.startsWith("portrait") ? "landscape" : "portrait";
+    try {
+      await screen.orientation.lock(next);
+    } catch (e) {
+      alert("फोनचे Auto-rotate चालू करून फोन आडवा/उभा धरा.");
+    }
+  };
+  document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement && card.classList.contains("fs-mode")) setFull(false);
+  });
+  new ResizeObserver(() => resizeCanvas()).observe(holder);
+}
+setupFullscreen();
+
+// ===== व्यावसायिक प्रोफाइल =====
+const ROLES = ["दुकानदार", "कॉन्ट्रॅक्टर", "मजूर", "इंजिनियर", "सर्व्हिस"];
+function setupDirectory() {
+  const planner = $("planner");
+  if (!planner || $("dir-card")) return;
+  const opts = ROLES.map((r) => `<option>${r}</option>`).join("");
+  const card = document.createElement("div");
+  card.id = "dir-card";
+  card.className = "card";
+  card.innerHTML = `<h2>माझे व्यावसायिक प्रोफाइल</h2>
+    <form id="dir-form" style="display:grid;gap:8px">
+      <select name="role">${opts}</select>
+      <input name="name" placeholder="नाव / दुकानाचे नाव" required minlength="2" maxlength="80">
+      <input name="city" placeholder="गाव / शहर" required maxlength="60">
+      <input name="phone" type="tel" placeholder="१० अंकी मोबाईल" required pattern="[0-9]{10}">
+      <textarea name="about" placeholder="कामाची माहिती" maxlength="300"></textarea>
+      <label><input type="checkbox" name="is_public"> माझे नाव, गाव, माहिती व मोबाईल इतर लॉगिन युजर्सना दाखवा</label>
+      <button type="submit">प्रोफाइल जतन करा</button>
+    </form>
+    <h2>शोधा</h2>
+    <select id="dir-role">${opts}</select>
+    <button type="button" id="dir-search">शोधा</button>
+    <div id="dir-list"></div>`;
+  planner.appendChild(card);
+  const form = card.querySelector("#dir-form");
+
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    const f = new FormData(form);
+    const row = Object.fromEntries(["role", "name", "city", "phone", "about"].map((k) => [k, f.get(k).trim()]));
+    const { error } = await supabase.from("directory").upsert({
+      ...row, user_id: currentUser.id, is_public: f.has("is_public"), updated_at: new Date().toISOString()
+    });
+    showMessage(error ? error.message : "प्रोफाइल जतन झाले.", !!error);
+    if (!error) alert("प्रोफाइल जतन झाले.");
+    else alert(error.message);
+  };
+
+  card.querySelector("#dir-search").onclick = async () => {
+    const list = card.querySelector("#dir-list");
+    const { data, error } = await supabase.from("directory").select("name,city,phone,about")
+      .eq("role", card.querySelector("#dir-role").value).eq("is_public", true).limit(50);
+    list.textContent = error ? error.message : data.length ? "" : "कोणी सापडले नाही.";
+    (data || []).forEach((p) => {
+      const item = document.createElement("p");
+      item.textContent = `${p.name} (${p.city}) ${p.about || ""} `;
+      const call = document.createElement("a");
+      call.href = `tel:${p.phone}`;
+      call.textContent = p.phone;
+      item.appendChild(call);
+      list.appendChild(item);
+    });
+  };
+
+  // लॉगिननंतर आधी भरलेले प्रोफाइल फॉर्ममध्ये दाखवा
+  supabase.auth.onAuthStateChange((_event, session) => {
+    form.reset();
+    card.querySelector("#dir-list").textContent = "";
+    if (!session) return;
+    setTimeout(async () => {
+      const { data } = await supabase.from("directory").select("*").eq("user_id", session.user.id).maybeSingle();
+      if (!data) return;
+      ["role", "name", "city", "phone", "about"].forEach((k) => { form.elements[k].value = data[k] || ""; });
+      form.elements.is_public.checked = data.is_public;
+    }, 0);
+  });
+
+  const go = document.createElement("button");
+  go.type = "button";
+  go.textContent = "👤 प्रोफाइल";
+  go.onclick = () => {
+    if (document.querySelector(".fs-mode")) $("fs-btn").click();
+    setTimeout(() => card.scrollIntoView({ behavior: "smooth" }), 150);
+  };
+  document.querySelector(".fs-row")?.appendChild(go);
+}
+setupDirectory();
+
+// ===== बांधकाम: कामांची यादी आणि साहित्य अंदाज =====
+const STAGES = {
+  "पाया": ["खोदकाम", "PCC", "फुटिंग", "प्लिंथ बीम"],
+  "ढाचा": ["कॉलम", "बीम", "स्लॅब", "जिना", "लिंटल", "छज्जा"],
+  "भिंती": ["वीट/ब्लॉक काम", "प्लास्टर", "वॉटरप्रूफिंग"],
+  "सेवा": ["प्लंबिंग", "इलेक्ट्रिकल", "ड्रेनेज", "सेप्टिक टँक", "पाण्याची टाकी"],
+  "फिनिशिंग": ["फरशी", "दरवाजे-खिडक्या", "रंगकाम", "ग्रिल"]
+};
+const RATES = [["brick", "वीट (प्रति नग)"], ["cement", "सिमेंट (प्रति गोणी)"], ["sand", "वाळू (प्रति घनफूट)"], ["agg", "खडी (प्रति घनफूट)"], ["steel", "स्टील (प्रति kg)"], ["labour", "मजुरी (एकूण)"], ["other", "सेवा व फिनिशिंग (एकूण)"]];
+
+function estimate(wallHt, colHt) {
+  const M = 35.315; // घनफूट प्रति घनमीटर
+  const sum = (tool, fn) => drawings.filter((d) => d.tool === tool)
+    .reduce((t, d) => t + fn(d, Math.hypot(d.x2 - d.x1, d.y2 - d.y1)), 0);
+  const thick = drawings.find((d) => d.tool === "wall")?.size || 0.75;
+  const openings = sum("door", (d, L) => L * 7) + sum("window", (d, L) => L * 4);
+  const face = Math.max(0, sum("wall", (d, L) => L * wallHt) - openings);
+  const brickwork = Math.max(0, sum("wall", (d, L) => L * wallHt * d.size) - openings * thick) / M;
+  const concrete = (sum("column", (d) => (d.size[0] * d.size[1] / 144) * colHt)
+    + sum("beam", (d, L) => (d.size[0] * d.size[1] / 144) * L)
+    + sum("footing", (d) => d.size[0] * d.size[1] * 1)) / M;
+  const plaster = (face * 2) / 10.764; // चौ.मी., दोन्ही बाजू
+  return {
+    brick: brickwork * 500,
+    cement: brickwork * 1.26 + plaster * 0.092 + concrete * 8,
+    sand: (brickwork * 0.27 + plaster * 0.0128 + concrete * 0.43) * M,
+    agg: concrete * 0.85 * M,
+    steel: concrete * 100
+  };
+}
+
+function setupConstruction() {
+  const planner = $("planner");
+  if (!planner || $("work-card")) return;
+  const card = document.createElement("div");
+  card.id = "work-card";
+  card.className = "card";
+  card.innerHTML = `<h2>साहित्य आणि खर्च अंदाज</h2>
+    <label>भिंतीची उंची (फूट) <input id="wall-ht" type="number" value="10" min="1"></label>
+    <label>कॉलमची उंची (फूट) <input id="col-ht" type="number" value="10" min="1"></label>
+    ${RATES.map(([k, n]) => `<label>${n} ₹ <input data-rate="${k}" type="number" min="0"></label>`).join("")}
+    <button type="button" id="calc-btn">अंदाज काढा</button>
+    <p id="calc-out" style="white-space:pre-line"></p>
+    <h2>कामांची यादी</h2>
+    ${Object.entries(STAGES).map(([g, list]) => `<h3>${g}</h3>${list.map((t) => `<label style="display:block"><input type="checkbox" data-stage="${t}"> ${t}</label>`).join("")}`).join("")}`;
+  planner.appendChild(card);
+
+  card.querySelector("#calc-btn").onclick = () => {
+    const q = estimate(Number($("wall-ht").value) || 10, Number($("col-ht").value) || 10);
+    const rate = (k) => Number(card.querySelector(`[data-rate="${k}"]`).value) || 0;
+    const total = Object.keys(q).reduce((t, k) => t + Math.ceil(q[k]) * rate(k), rate("labour") + rate("other"));
+    const n = (k) => Math.ceil(q[k]).toLocaleString("en-IN");
+    card.querySelector("#calc-out").textContent = `विटा: ${n("brick")}\nसिमेंट: ${n("cement")} गोणी\nवाळू: ${n("sand")} घनफूट\nखडी: ${n("agg")} घनफूट\nस्टील: ${n("steel")} kg\nएकूण खर्च: ₹${total.toLocaleString("en-IN")}\n(ढोबळ अंदाज. स्लॅब, जिना, PCC धरलेले नाहीत.)`;
+  };
+
+  let done = {};
+  try { done = JSON.parse(localStorage.getItem("ehp-stages")) || {}; } catch (e) { done = {}; }
+  card.querySelectorAll("[data-stage]").forEach((c) => {
+    c.checked = !!done[c.dataset.stage];
+    c.onchange = () => {
+      done[c.dataset.stage] = c.checked;
+      try { localStorage.setItem("ehp-stages", JSON.stringify(done)); } catch (e) { /* जतन नाही */ }
+    };
+  });
+
+  const go = document.createElement("button");
+  go.type = "button";
+  go.textContent = "🧮 अंदाज";
+  go.onclick = () => {
+    if (document.querySelector(".fs-mode")) $("fs-btn").click();
+    setTimeout(() => card.scrollIntoView({ behavior: "smooth" }), 150);
+  };
+  document.querySelector(".fs-row")?.appendChild(go);
+}
+setupConstruction();
