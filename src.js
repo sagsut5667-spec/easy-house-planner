@@ -760,6 +760,7 @@ function redraw() {
     lineBetween({ x: 0, y }, { x: W, y });
     if (j % 5 === 0 && j) ctx.fillText(`${j}'`, 2, y - 2);
   }
+  drawPhoto();
   openingsLast(drawings).forEach((it) => drawItem(it, false));
   if (dimsOn && !viewOnly) drawDimensions(drawings.filter((d) => onFloor(d)));
 }
@@ -2434,3 +2435,99 @@ function openingsLast(list) {
   const rank = (d) => (d.tool === "window" || d.tool === "door" ? 1 : 0);
   return [...list].sort((a, b) => rank(a) - rank(b));
 }
+
+// ===== कागदावरील नकाशाचा फोटो मागे ठेवून रेखाटन =====
+var photo = null; // { img, x, y, w, h } मापे फुटात
+let marks = null; // स्केल जुळवताना निवडलेले दोन बिंदू
+
+function drawPhoto() {
+  if (!photo) return;
+  const p = toPx(photo.x, photo.y);
+  ctx.save();
+  ctx.globalAlpha = 0.45;
+  ctx.drawImage(photo.img, p.x, p.y, photo.w * pxPerFt, photo.h * pxPerFt);
+  ctx.restore();
+}
+
+(function setupCamera() {
+  const nav = $("app-nav");
+  const holder = document.querySelector(".canvas-container");
+  if (!nav || !holder) return;
+  const file = document.createElement("input");
+  file.type = "file";
+  file.accept = "image/*";
+  file.setAttribute("capture", "environment");
+  file.hidden = true;
+  document.body.appendChild(file);
+
+  const bar = document.createElement("div");
+  bar.id = "photo-bar";
+  bar.hidden = true;
+  const hint = document.createElement("p");
+  const add = (text, fn) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    b.onclick = fn;
+    bar.appendChild(b);
+    return b;
+  };
+  add("📏 स्केल जुळवा", () => { marks = []; hint.textContent = tr("फोटोतील माप माहीत असलेल्या रेषेच्या दोन टोकांवर टॅप करा."); });
+  add("फोटो काढून टाका", () => { photo = null; marks = null; bar.hidden = true; redraw(); });
+  bar.appendChild(hint);
+  nav.after(bar);
+
+  const open = document.createElement("button");
+  open.type = "button";
+  open.textContent = "📷 फोटो";
+  open.onclick = () => file.click();
+  nav.appendChild(open);
+
+  file.onchange = () => {
+    const chosen = file.files[0];
+    if (!chosen) return;
+    const img = new Image();
+    img.onload = () => {
+      const wide = Math.max(10, (canvas.clientWidth - ORIGIN.x - 10) / pxPerFt);
+      photo = { img, x: 0, y: 0, w: wide, h: (wide * img.height) / img.width };
+      bar.hidden = false;
+      hint.textContent = tr("आधी स्केल जुळवा, मग फोटोवर भिंती काढा.");
+      URL.revokeObjectURL(img.src);
+      redraw();
+    };
+    img.onerror = () => alert("फोटो उघडता आला नाही.");
+    img.src = URL.createObjectURL(chosen);
+    file.value = "";
+  };
+
+  // स्केल जुळवताना टॅप रेखाटनाकडे जाऊ देऊ नका
+  holder.addEventListener("pointerdown", (e) => {
+    if (!marks || !photo) return;
+    e.stopPropagation();
+    const r = canvas.getBoundingClientRect();
+    marks.push({ x: (e.clientX - r.left - ORIGIN.x) / pxPerFt, y: (e.clientY - r.top - ORIGIN.y) / pxPerFt });
+    if (marks.length < 2) return;
+    const [a, b] = marks;
+    marks = null;
+    const now = Math.hypot(b.x - a.x, b.y - a.y);
+    const real = Number(prompt(tr("या रेषेचे खरे माप (फूट):")));
+    if (!(real > 0) || !(now > 0)) return;
+    const k = real / now;
+    // पहिला बिंदू ग्रिडच्या पूर्ण फुटावर आणा
+    const ax = Math.max(0, Math.round(a.x));
+    const ay = Math.max(0, Math.round(a.y));
+    photo = { img: photo.img, x: ax - (a.x - photo.x) * k, y: ay - (a.y - photo.y) * k, w: photo.w * k, h: photo.h * k };
+    hint.textContent = tr("स्केल जुळले. आता भिंती काढा आणि 🧊 3D दाबा.");
+    redraw();
+  }, true);
+})();
+
+Object.assign(WORDS, Object.fromEntries(`📷 फोटो|📷 फोटो|📷 Photo
+📏 स्केल जुळवा|📏 स्केल मिलाएं|📏 Set scale
+फोटो काढून टाका|फोटो हटाएं|Remove photo
+फोटोतील माप माहीत असलेल्या रेषेच्या दोन टोकांवर टॅप करा.|ज्ञात माप वाली रेखा के दोनों सिरों पर टैप करें।|Tap both ends of a line whose length you know.
+आधी स्केल जुळवा, मग फोटोवर भिंती काढा.|पहले स्केल मिलाएं, फिर दीवारें खींचें।|Set the scale first, then draw walls over the photo.
+या रेषेचे खरे माप (फूट):|इस रेखा का असली माप (फुट):|Real length of this line (ft):
+स्केल जुळले. आता भिंती काढा आणि 🧊 3D दाबा.|स्केल मिल गया। दीवारें खींचें और 🧊 3D दबाएं।|Scale set. Draw walls and tap 🧊 3D.
+फोटो उघडता आला नाही.|फोटो नहीं खुला।|Could not open the photo.`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
+translateAll();
