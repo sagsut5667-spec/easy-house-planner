@@ -292,7 +292,7 @@ footer {
 #app-nav { display: none; }
 .fs-mode #app-nav { display: flex; gap: 4px; }
 #app-nav button { flex: 1; padding: 8px 2px; font-size: 12px; }
-.fs-mode:not(.tools-open) > :not(#app-nav):not(.canvas-container):not(.fs-row):not(.drawing-actions):not(.workspace) { display: none; }
+.fs-mode:not(.tools-open) > :not(#app-nav):not(.canvas-container):not(.fs-row):not(.drawing-actions):not(.workspace):not(#photo-bar) { display: none; }
 .fs-mode .drawing-actions { grid-template-columns: 1fr 1fr; margin-top: 6px; }
 .fs-mode .canvas-container { flex: 1 1 0; min-height: 50vh; }
 .fs-mode.tools-open .canvas-container { flex: 0 0 40vh; }
@@ -306,7 +306,7 @@ footer {
 }
 
 /* inline display:flex असलेली साईज पट्टीही लपवा */
-.fs-mode:not(.tools-open) > :not(#app-nav):not(.canvas-container):not(.fs-row):not(.drawing-actions):not(.workspace) { display: none !important; }
+.fs-mode:not(.tools-open) > :not(#app-nav):not(.canvas-container):not(.fs-row):not(.drawing-actions):not(.workspace):not(#photo-bar) { display: none !important; }
 
 /* साधने | प्लॉट | साईज यादी */
 .workspace { display: flex; gap: 4px; }
@@ -338,3 +338,15 @@ footer {
 #view3d[hidden] { display: none; }
 #view3d button { width: auto; }
 #view3d canvas { flex: 1; min-height: 0; width: 100%; touch-action: none; }
+
+/* चेकबॉक्स लहान ठेवा */
+#auto-card input[type="checkbox"], #work-card input[type="checkbox"], #dir-card input[type="checkbox"] { width: 20px; height: 20px; margin: 4px 8px 4px 0; vertical-align: middle; }
+#view3d > div { display: flex; flex-wrap: wrap; gap: 6px; }
+#view3d > div button { margin: 0; }
+#view3d p { margin: 6px 0; font-size: 13px; }
+
+/* फोटो पट्टी */
+#photo-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+#photo-bar[hidden] { display: none; }
+#photo-bar p { flex: 1 1 100%; margin: 4px 0; font-size: 13px; }
+.fs-mode:not(.tools-open) > #photo-bar:not([hidden]) { display: flex !important; }
