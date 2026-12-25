@@ -683,4 +683,3 @@ function fitPlot() {
   if (!plot.length || !canvas?.clientWidth) return;
   ORIGIN.x = HOME.x;
   ORIGIN.y = HOME.y;
-  const mx = Math.max(...plot.flatMap((d) => [d.x1, d.
