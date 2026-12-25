@@ -1341,7 +1341,7 @@ function setupDirectory() {
     const list = card.querySelector("#dir-list");
     const { data, error } = await supabase.from("directory").select("name,city,phone,about")
       .eq("role", card.querySelector("#dir-role").value).eq("is_public", true).limit(50);
-    list.textContent = error ? error.message : data.length ? "" : "कोणी सापडले नाही.";
+    list.textContent = error ? error.message : data?.length ? "" : "कोणी सापडले नाही.";
     (data || []).forEach((p) => {
       const item = document.createElement("p");
       item.textContent = `${p.name} (${p.city}) ${p.about || ""} `;
@@ -2530,4 +2530,22 @@ Object.assign(WORDS, Object.fromEntries(`📷 फोटो|📷 फोटो|�
 या रेषेचे खरे माप (फूट):|इस रेखा का असली माप (फुट):|Real length of this line (ft):
 स्केल जुळले. आता भिंती काढा आणि 🧊 3D दाबा.|स्केल मिल गया। दीवारें खींचें और 🧊 3D दबाएं।|Scale set. Draw walls and tap 🧊 3D.
 फोटो उघडता आला नाही.|फोटो नहीं खुला।|Could not open the photo.`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
+translateAll();
+
+// जुना मजकूरही भाषेनुसार बदला
+Object.assign(WORDS, Object.fromEntries(`प्लॉटचा आराखडा तयार झाला. मापे फुटांत आहेत.|प्लॉट का नक्शा बन गया। माप फुट में हैं।|Plot created. Measurements are in feet.
+लॉगिन केलेले खाते:|लॉगिन खाता:|Signed in as:
+नकाशा उघडा|नक्शा खोलें|Open plan
+नवीन नकाशा|नया नक्शा|New plan
+डाउनलोड शिल्लक|डाउनलोड शेष|Downloads left
+डाउनलोड खरेदी करा|डाउनलोड खरीदें|Buy downloads
+नकाशा डाउनलोड करा|नक्शा डाउनलोड करें|Download plan
+प्लॉटची मापे|प्लॉट के माप|Plot measurements
+Easy House Planner – सोप्या पद्धतीने घराचा नकाशा|Easy House Planner – आसानी से घर का नक्शा|Easy House Planner – house plans made simple`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
+translateAll();
+Object.assign(WORDS, {
+  "OTP पाठवा": { hi: "OTP भेजें", en: "Send OTP" },
+  "OTP तपासा": { hi: "OTP जांचें", en: "Verify OTP" },
+  "सूचना: सध्या हे प्राथमिक रेखाटन आहे. अचूक बांधकाम मापांचा CAD नकाशा नाही.": { hi: "सूचना: यह प्रारंभिक रेखाचित्र है, निर्माण के लिए CAD नक्शा नहीं।", en: "Note: this is a preliminary sketch, not a CAD construction drawing." }
+});
 translateAll();
