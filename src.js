@@ -1088,10 +1088,46 @@ function box(id) {
 async function buyCredits() {
   try {
     const q = await api("/api/qr");
-    box("pay-box").innerHTML = `<p>₹${q.amount / 100} भरा (${q.credits} डाउनलोड). पैसे भरल्यावर १२ अंकी UTR / Ref No. टाका.</p>
-      <img src="${q.url}" alt="UPI QR" style="max-width:260px;width:100%">
+    const realUpiId = "9975401708@kotakbank";
+    const refCode = `EHP${Date.now().toString().slice(-6)}`;
+    const displayAlias = `ehp-${refCode.toLowerCase()}@kotakbank`;
+    const amt = (q.amount / 100).toFixed(2);
+    const upiUrl = `upi://pay?pa=${encodeURIComponent(realUpiId)}&pn=${encodeURIComponent("Easy House Planner")}&am=${amt}&cu=INR&tr=${encodeURIComponent(refCode)}&tn=${encodeURIComponent(refCode)}`;
+
+    box("pay-box").innerHTML = `
+      <p>₹${amt} भरा (${q.credits} डाउनलोड). पैसे भरल्यावर १२ अंकी UTR / Ref No. टाका.</p>
+      <p style="font-size:12px;color:#334740;margin:4px 0">ऑर्डर कोड: <b>${refCode}</b> | डिस्प्ले UPI: <b>${displayAlias}</b> (पेमेंट थेट तुमच्या Kotak खात्यावर)</p>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0">
+        <a href="${upiUrl}" style="padding:8px 12px;background:#146c50;color:#fff;border-radius:6px;text-decoration:none">📲 UPI अ‍ॅप उघडा</a>
+        <button type="button" id="copy-upi">UPI ID कॉपी</button>
+        <button type="button" id="share-qr">QR शेअर करा</button>
+      </div>
+      <img id="qr-img" src="${q.url}" alt="UPI QR" style="max-width:260px;width:100%">
       <input id="utr-input" placeholder="UTR (१२ अंक)" inputmode="numeric" maxlength="12">
       <button id="submit-utr" type="button">UTR सादर करा</button>`;
+
+    $("copy-upi").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(realUpiId);
+        showMessage(`UPI ID कॉपी झाला (${refCode}).`);
+      } catch {
+        prompt("हा UPI ID कॉपी करा:", realUpiId);
+      }
+    };
+
+    $("share-qr").onclick = async () => {
+      try {
+        const res = await fetch(q.url);
+        const blob = await res.blob();
+        const file = new File([blob], "upi-qr.png", { type: blob.type || "image/png" });
+        if (navigator.canShare?.({ files: [file] })) {
+          await navigator.share({ files: [file], title: `UPI QR (${refCode})` });
+          return;
+        }
+      } catch {}
+      window.open(q.url, "_blank", "noopener");
+    };
+
     $("submit-utr").onclick = submitUtr;
   } catch (e) {
     showMessage(e.message, true);
@@ -1523,7 +1559,7 @@ const WORDS = Object.fromEntries(`भिंत|दीवार|Wall
 भिंत जाडी|दीवार मोटाई|Wall thickness
 कॉलम (इंच)|कॉलम (इंच)|Column (in)
 बीम (इंच)|बीम (इंच)|Beam (in)
-फुटिंग (फूट)|फुटिंग (फुट)|Footing (ft)
+फुटिंग (फूट)|फुटिंग (फूट)|Footing (ft)
 फाउंडेशन रुंदी|नींव चौड़ाई|Foundation width
 अचूक लांबी (फूट)|सही लंबाई (फुट)|Exact length (ft)
 कोन (अंश)|कोण (डिग्री)|Angle (deg)
