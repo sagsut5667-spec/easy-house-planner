@@ -1,144 +1,172 @@
-
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 :root {
-  font-family: Arial, "Noto Sans Devanagari", sans-serif;
-  color: #202b27;
-  background: #f1f5f3;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Devanagari", Arial, sans-serif;
+  color: #1e2925;
+  background: #f0f4f2;
+  --primary: #146c50;
+  --primary-dark: #0e523c;
+  --primary-soft: #e6f2ed;
+  --surface: #ffffff;
+  --border: #d8e2dc;
+  --text-muted: #5c6b64;
+  --radius: 10px;
 }
 
 body {
   margin: 0;
-  padding: 16px;
+  padding: 12px;
   min-width: 300px;
 }
 
 .shell {
   width: 100%;
-  max-width: 850px;
+  max-width: 900px;
   margin: 0 auto;
 }
 
+/* Header */
 .app-header {
   text-align: center;
-  padding: 20px 12px;
+  padding: 18px 12px;
 }
 
 .app-header img {
   display: block;
-  margin: 0 auto 10px;
+  margin: 0 auto 8px;
 }
 
 .app-header h1 {
-  margin: 8px 0;
-  color: #176b50;
-  font-size: 27px;
+  margin: 6px 0;
+  color: var(--primary);
+  font-size: 24px;
+  font-weight: 700;
 }
 
 .app-header p {
-  margin: 8px 0 16px;
+  margin: 4px 0 12px;
+  color: var(--text-muted);
+  font-size: 14px;
 }
 
+/* Forms & Inputs */
 label {
   display: block;
-  margin: 12px 0 6px;
+  margin: 12px 0 5px;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 13px;
+  color: #2f3e38;
 }
 
 input,
 select {
   display: block;
   width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  border: 1px solid #cbd6d0;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fff;
-  color: #202b27;
-  font-size: 16px;
+  background: var(--surface);
+  color: #1e2925;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
+input:focus,
+select:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(20, 108, 80, 0.12);
+}
+
+/* Base Buttons */
 button {
-  min-height: 44px;
-  padding: 10px 16px;
-  border: 0;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: #176b50;
-  color: white;
-  font-size: 15px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   touch-action: manipulation;
+  transition: all 0.15s ease;
 }
 
 button:hover {
-  background: #10543e;
+  background: var(--primary-dark);
+}
+
+button:active {
+  transform: scale(0.97);
 }
 
 button:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
+/* Cards */
 .card {
-  margin: 16px 0;
-  padding: 20px;
-  border: 1px solid #e0e8e3;
+  margin: 14px 0;
+  padding: 16px;
+  border: 1px solid #e2eae5;
   border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.04);
+  background: var(--surface);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
 }
 
 .card h2 {
-  margin-top: 0;
-  color: #176b50;
-  font-size: 21px;
+  margin: 0 0 12px;
+  color: var(--primary);
+  font-size: 19px;
 }
 
 .card h3 {
-  font-size: 17px;
+  font-size: 16px;
+  margin: 10px 0 6px;
 }
 
+/* Auth */
 .auth-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 
 .auth-tabs button {
-  background: #e6f1eb;
-  color: #176b50;
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .auth-tabs button:hover {
-  background: #d3e8dc;
+  background: #d4e8df;
 }
 
 #login-form,
 #signup-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
-#login-form[hidden],
-#signup-form[hidden],
 [hidden] {
   display: none !important;
 }
 
 #login-button,
 #signup-button {
-  margin-top: 12px;
+  margin-top: 10px;
 }
 
 #forgot-password {
   background: transparent;
-  color: #176b50;
+  color: var(--primary);
   text-decoration: underline;
 }
 
@@ -148,73 +176,130 @@ button:disabled {
 
 #logout {
   display: block;
-  margin-top: 14px;
-  background: #a43c32;
+  margin-top: 12px;
+  background: #b03a2e;
 }
 
 #message {
-  min-height: 22px;
-  margin: 10px 4px;
+  min-height: 20px;
+  margin: 8px 4px;
+  font-size: 13px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
+/* Plot Measurements */
 .measurement-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .measurement-note {
-  color: #65746c;
-  font-size: 13px;
+  color: var(--text-muted);
+  font-size: 12px;
   line-height: 1.5;
 }
 
 #create-plot {
   width: 100%;
-  margin-top: 16px;
+  margin-top: 14px;
+}
+
+/* Workspace & Tools */
+.workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
 }
 
 .drawing-tools {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin: 16px 0;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 2px 6px;
+  margin: 6px 0;
+  scrollbar-width: none;
+}
+
+.drawing-tools::-webkit-scrollbar {
+  display: none;
 }
 
 .tool-button {
-  padding: 9px 5px;
-  background: #e6f1eb;
-  color: #176b50;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  background: #f4f7f5;
+  color: #2b3a34;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tool-button:hover {
+  background: var(--primary-soft);
 }
 
 .tool-button.active {
-  background: #176b50;
-  color: white;
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+  box-shadow: 0 2px 6px rgba(20, 108, 80, 0.25);
 }
 
+/* Canvas */
 .canvas-container {
+  position: relative;
   width: 100%;
   height: 420px;
   overflow: hidden;
-  border: 2px solid #b8c9bf;
-  border-radius: 10px;
-  background: #fff;
+  border: 1.5px solid #c2d1c8;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.04);
 }
 
+.canvas-container canvas,
 #plan-canvas {
   display: block;
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   touch-action: none;
 }
 
+/* Size List */
+#size-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #f7faf8;
+  border: 1px solid #e2eae5;
+  border-radius: 8px;
+  font-size: 11px;
+  color: #36453f;
+}
+
+#size-list p {
+  margin: 0;
+  padding: 2px 6px;
+  background: #fff;
+  border: 1px solid #e0e8e3;
+  border-radius: 6px;
+}
+
+/* Actions */
 .drawing-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-top: 14px;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .drawing-actions button {
@@ -222,80 +307,133 @@ button:disabled {
 }
 
 .card > p:last-child {
-  color: #68766f;
-  font-size: 13px;
+  color: var(--text-muted);
+  font-size: 12px;
   line-height: 1.5;
 }
 
 footer {
-  padding: 20px 8px;
+  padding: 16px 8px;
   text-align: center;
-  color: #68766f;
-  font-size: 13px;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
-@media (max-width: 520px) {
-  body {
-    padding: 10px;
-  }
-
-  .card {
-    padding: 15px;
-  }
-
-  .app-header h1 {
-    font-size: 23px;
-  }
-
-  .measurement-grid {
-    grid-template-columns: 1fr 1fr;
-    gap: 9px;
-  }
-
-  .drawing-tools {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .canvas-container {
-    height: 350px;
-  }
-
-  .drawing-actions {
-    grid-template-columns: 1fr;
-  }
+/* Checkboxes */
+#auto-card input[type="checkbox"],
+#work-card input[type="checkbox"],
+#dir-card input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 4px 8px 4px 0;
+  vertical-align: middle;
+  accent-color: var(--primary);
 }
 
-/* पूर्ण स्क्रीन */
-.fs-row { display: flex; gap: 8px; margin: 8px 0; }
-.fs-lock { overflow: hidden; }
+/* Fullscreen Mode (Clean Mobile UI) */
+.fs-lock {
+  overflow: hidden;
+}
+
+.fs-row {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0;
+}
+
+.fs-row button {
+  flex: 1;
+  min-height: 36px;
+  font-size: 12px;
+  padding: 6px 10px;
+  background: #eef4f1;
+  color: #1e2925;
+  border: 1px solid var(--border);
+}
+
 .fs-mode {
   position: fixed;
   inset: 0;
   z-index: 1000;
   display: flex;
   flex-direction: column;
+  gap: 6px;
   margin: 0;
   max-width: none;
   padding: 8px;
   border-radius: 0;
-  background: #fff;
+  background: #f5f8f6;
   overflow: auto;
 }
-.fs-mode > * { flex-shrink: 0; }
-.fs-mode .canvas-container { flex: 1 0 60vh; height: auto; }
-.fs-mode > p:last-child { display: none; }
-@media (orientation: landscape) {
-  .fs-mode .canvas-container { flex-basis: 75vh; }
+
+.fs-mode > * {
+  flex-shrink: 0;
 }
 
-/* कॅनवास पट्टी आणि पॅनेल */
-#app-nav { display: none; }
-.fs-mode #app-nav { display: flex; gap: 4px; }
-#app-nav button { flex: 1; padding: 8px 2px; font-size: 12px; }
-.fs-mode:not(.tools-open) > :not(#app-nav):not(.canvas-container):not(.fs-row):not(.drawing-actions):not(.workspace):not(#photo-bar) { display: none; }
-.fs-mode .drawing-actions { grid-template-columns: 1fr 1fr; margin-top: 6px; }
-.fs-mode .canvas-container { flex: 1 1 0; min-height: 50vh; }
-.fs-mode.tools-open .canvas-container { flex: 0 0 40vh; }
+/* Top Navigation Bar (Compact Scrollable Strip) */
+#app-nav {
+  display: none;
+}
+
+.fs-mode #app-nav {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 2px 6px;
+  scrollbar-width: none;
+}
+
+.fs-mode #app-nav::-webkit-scrollbar {
+  display: none;
+}
+
+#app-nav button,
+#app-nav select {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 12px;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1e2925;
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+#app-nav button:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+/* Hide extra items in FS mode unless tools open */
+.fs-mode:not(.tools-open) > :not(#app-nav):not(.canvas-container):not(.fs-row):not(.drawing-actions):not(.workspace):not(#photo-bar) {
+  display: none !important;
+}
+
+.fs-mode .workspace {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.fs-mode .workspace .canvas-container {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 58vh;
+  aspect-ratio: auto;
+}
+
+.fs-mode.tools-open .workspace .canvas-container {
+  min-height: 40vh;
+}
+
+.fs-mode > p:last-child {
+  display: none;
+}
+
 .sheet {
   position: fixed !important;
   inset: var(--top) 0 0 0;
@@ -303,50 +441,105 @@ footer {
   margin: 0 !important;
   overflow: auto;
   background: #fff;
+  border-top: 1px solid var(--border);
 }
 
-/* inline display:flex असलेली साईज पट्टीही लपवा */
-.fs-mode:not(.tools-open) > :not(#app-nav):not(.canvas-container):not(.fs-row):not(.drawing-actions):not(.workspace):not(#photo-bar) { display: none !important; }
+/* Photo Bar */
+#photo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
 
-/* साधने | प्लॉट | साईज यादी */
-.workspace { display: flex; gap: 4px; }
-.workspace .canvas-container { flex: 1; min-width: 0; }
-.fs-mode .workspace { flex: 1 1 0; min-height: 55vh; }
-.fs-mode .workspace .canvas-container { height: auto; min-height: 0; }
-.workspace .drawing-tools { display: flex; flex-direction: column; flex: 0 0 62px; gap: 4px; margin: 0; overflow-y: auto; max-height: 70vh; }
-.fs-mode .workspace .drawing-tools { max-height: none; }
-.workspace .tool-button { flex-shrink: 0; width: 100%; padding: 8px 2px; font-size: 11px; }
-#size-list { flex: 0 0 76px; overflow-y: auto; font-size: 11px; max-height: 70vh; }
-.fs-mode #size-list { max-height: none; }
-#size-list[hidden] { display: none; }
-#size-list p { margin: 0 0 6px; padding-left: 4px; }
-.fs-mode:not(.tools-open) > .workspace { display: flex !important; }
-.fs-mode #app-nav { flex-wrap: wrap; }
-#app-nav button, #app-nav select { flex: 1 1 22%; width: auto; }
-.workspace .canvas-container { position: relative; }
-.workspace .canvas-container canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#photo-bar p {
+  flex: 1 1 100%;
+  margin: 2px 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
 
-/* साधने वर, चौकोनी कॅनवास, साईज यादी खाली */
-.fs-mode .workspace, .workspace { flex-direction: column; flex: 0 0 auto; min-height: 0; }
-.fs-mode .workspace .drawing-tools, .workspace .drawing-tools { display: grid; grid-template-columns: repeat(5, 1fr); flex: 0 0 auto; max-height: none; overflow: visible; }
-.fs-mode .workspace .canvas-container, .workspace .canvas-container { flex: 0 0 auto; width: 100%; height: auto; min-height: 0; aspect-ratio: 1 / 1; }
-.fs-mode #size-list, #size-list { display: flex; flex-wrap: wrap; gap: 4px 10px; flex: 0 0 auto; max-height: none; }
-#size-list[hidden] { display: none; }
+.fs-mode:not(.tools-open) > #photo-bar:not([hidden]) {
+  display: flex !important;
+}
 
-/* 3D */
-#view3d { position: fixed; inset: 0; z-index: 2000; display: flex; flex-direction: column; background: #dff1fb; padding: 8px; }
-#view3d[hidden] { display: none; }
-#view3d button { width: auto; }
-#view3d canvas { flex: 1; min-height: 0; width: 100%; touch-action: none; }
+/* 3D Viewer */
+#view3d {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: linear-gradient(180deg, #dff1fb 0%, #eef7fc 100%);
+  padding: 10px;
+}
 
-/* चेकबॉक्स लहान ठेवा */
-#auto-card input[type="checkbox"], #work-card input[type="checkbox"], #dir-card input[type="checkbox"] { width: 20px; height: 20px; margin: 4px 8px 4px 0; vertical-align: middle; }
-#view3d > div { display: flex; flex-wrap: wrap; gap: 6px; }
-#view3d > div button { margin: 0; }
-#view3d p { margin: 6px 0; font-size: 13px; }
+#view3d > div {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
 
-/* फोटो पट्टी */
-#photo-bar { display: flex; flex-wrap: wrap; gap: 6px; }
-#photo-bar[hidden] { display: none; }
-#photo-bar p { flex: 1 1 100%; margin: 4px 0; font-size: 13px; }
-.fs-mode:not(.tools-open) > #photo-bar:not([hidden]) { display: flex !important; }
+#view3d > div::-webkit-scrollbar {
+  display: none;
+}
+
+#view3d > div button {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 12px;
+  border-radius: 20px;
+  background: #ffffff;
+  color: #146c50;
+  border: 1px solid #b9d7e8;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+#view3d > div button:first-child {
+  background: #b03a2e;
+  color: #fff;
+  border-color: #b03a2e;
+}
+
+#view3d p {
+  margin: 0;
+  font-size: 12px;
+  color: #3a5566;
+  text-align: center;
+}
+
+#view3d canvas {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border-radius: 12px;
+  touch-action: none;
+}
+
+/* Mobile tweaks */
+@media (max-width: 520px) {
+  body {
+    padding: 8px;
+  }
+
+  .card {
+    padding: 12px;
+  }
+
+  .app-header h1 {
+    font-size: 21px;
+  }
+
+  .canvas-container {
+    height: 360px;
+  }
+}
