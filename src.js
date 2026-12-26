@@ -1090,8 +1090,9 @@ async function buyCredits() {
     const q = await api("/api/qr");
     const realUpiId = "9975401708@kotakbank";
     const refCode = `EHP${Date.now().toString().slice(-6)}`;
-    const displayAlias = `ehp-${refCode.toLowerCase()}@kotakbank`;
+    const displayAlias = `${refCode.toLowerCase()}@kotakbank`;
     const amt = (q.amount / 100).toFixed(2);
+    const qrSrc = `${q.url}${q.url.includes("?") ? "&" : "?"}v=${Date.now()}`;
     const upiUrl = `upi://pay?pa=${encodeURIComponent(realUpiId)}&pn=${encodeURIComponent("Easy House Planner")}&am=${amt}&cu=INR&tr=${encodeURIComponent(refCode)}&tn=${encodeURIComponent(refCode)}`;
 
     box("pay-box").innerHTML = `
@@ -1102,9 +1103,12 @@ async function buyCredits() {
         <button type="button" id="copy-upi">UPI ID कॉपी</button>
         <button type="button" id="share-qr">QR शेअर करा</button>
       </div>
-      <img id="qr-img" src="${q.url}" alt="UPI QR" style="max-width:260px;width:100%">
+      <img id="qr-img" src="${qrSrc}" alt="UPI QR" style="max-width:260px;width:100%;border-radius:10px;border:1px solid #ccc">
       <input id="utr-input" placeholder="UTR (१२ अंक)" inputmode="numeric" maxlength="12">
       <button id="submit-utr" type="button">UTR सादर करा</button>`;
+
+    const adminEl = $("admin-box");
+    if (adminEl) $("user-card").appendChild(adminEl);
 
     $("copy-upi").onclick = async () => {
       try {
@@ -1117,7 +1121,7 @@ async function buyCredits() {
 
     $("share-qr").onclick = async () => {
       try {
-        const res = await fetch(q.url);
+        const res = await fetch(qrSrc);
         const blob = await res.blob();
         const file = new File([blob], "upi-qr.png", { type: blob.type || "image/png" });
         if (navigator.canShare?.({ files: [file] })) {
@@ -1125,7 +1129,7 @@ async function buyCredits() {
           return;
         }
       } catch {}
-      window.open(q.url, "_blank", "noopener");
+      window.open(qrSrc, "_blank", "noopener");
     };
 
     $("submit-utr").onclick = submitUtr;
