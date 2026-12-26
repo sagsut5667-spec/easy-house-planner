@@ -263,6 +263,7 @@ function updateUserScreen() {
   }
 
   if (currentUser) refreshMaps();
+  ensureMousePad();
 }
 
 function showAuthTab(tab) {
@@ -299,6 +300,7 @@ function resizeCanvas() {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   fitPlot();
   redraw();
+  ensureMousePad();
 }
 
 // ===== Drawing: real feet, AutoCAD-style but simple =====
@@ -1101,9 +1103,33 @@ function setupManualDimsBar() {
   };
 }
 
+function applyMousePadLayout(wrap) {
+  if (!wrap) return;
+  const target = document.fullscreenElement || document.body;
+  if (wrap.parentElement !== target) target.appendChild(wrap);
+  wrap.hidden = false;
+  wrap.style.position = "fixed";
+  wrap.style.left = padSide === "left" ? "12px" : "auto";
+  wrap.style.right = padSide === "right" ? "12px" : "auto";
+  wrap.style.bottom = "12px";
+  wrap.style.top = "auto";
+  wrap.style.zIndex = "2147483647";
+  wrap.style.display = "flex";
+  wrap.style.pointerEvents = "auto";
+  const body = wrap.querySelector("#pad-body");
+  if (body) body.hidden = !cursorPadOn;
+}
+
+function ensureMousePad() {
+  const wrap = $("mouse-pad-widget");
+  if (!wrap) {
+    setupCornerMousePad();
+    return;
+  }
+  applyMousePadLayout(wrap);
+}
+
 function setupCornerMousePad() {
-  const holder = document.querySelector(".canvas-container");
-  if (!holder) return;
   $("mouse-pad-widget")?.remove();
 
   const wrap = document.createElement("div");
@@ -1112,7 +1138,7 @@ function setupCornerMousePad() {
     "position:fixed",
     padSide === "left" ? "left:12px" : "right:12px",
     "bottom:12px",
-    "z-index:999",
+    "z-index:2147483647",
     "background:rgba(255,255,255,0.96)",
     "border:1.5px solid #146c50",
     "border-radius:14px",
@@ -1151,7 +1177,7 @@ function setupCornerMousePad() {
       </div>
     </div>
   `;
-  document.body.appendChild(wrap);
+  applyMousePadLayout(wrap);
 
   const syncInputs = () => {
     if ($("cursor-coords")) $("cursor-coords").textContent = `⊕ ${fmt(cursorPt.x)}, ${fmt(cursorPt.y)}`;
@@ -1231,7 +1257,7 @@ function setupCornerMousePad() {
 
   $("pad-side").onclick = () => {
     padSide = padSide === "right" ? "left" : "right";
-    setupCornerMousePad();
+    applyMousePadLayout(wrap);
   };
 
   $("pad-place").onclick = () => {
@@ -1458,6 +1484,8 @@ function createPlot() {
   });
   redraw();
   updateSummary();
+  ensureMousePad();
+  setTimeout(ensureMousePad, 160);
   showMessage("प्लॉटचा आराखडा तयार झाला. मापे फुटांत आहेत.");
 }
 
@@ -1845,7 +1873,10 @@ function setupFullscreen() {
         if (document.fullscreenElement) await document.exitFullscreen();
       }
     } catch (e) {}
-    setTimeout(resizeCanvas, 100);
+    setTimeout(() => {
+      resizeCanvas();
+      ensureMousePad();
+    }, 100);
   };
 
   fsBtn.onclick = () => setFull(!card.classList.contains("fs-mode"));
@@ -1859,6 +1890,7 @@ function setupFullscreen() {
   };
   document.addEventListener("fullscreenchange", () => {
     if (!document.fullscreenElement && card.classList.contains("fs-mode")) setFull(false);
+    setTimeout(ensureMousePad, 80);
   });
   new ResizeObserver(() => resizeCanvas()).observe(holder);
 }
@@ -2085,9 +2117,16 @@ function setupSheets() {
     closeSheets();
     card.classList.remove("tools-open");
     if (!card.classList.contains("fs-mode")) $("fs-btn").click();
-    setTimeout(resizeCanvas, 150);
+    setTimeout(() => {
+      resizeCanvas();
+      ensureMousePad();
+    }, 150);
   });
-  $("fs-btn").addEventListener("click", closeSheets);
+  $("fs-btn").addEventListener("click", () => {
+    closeSheets();
+    ensureMousePad();
+  });
+  ensureMousePad();
 }
 setupSheets();
 
