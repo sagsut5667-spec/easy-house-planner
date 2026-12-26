@@ -349,6 +349,12 @@ let startPoint = null;
 let cornerLock = false;
 let hoverPt = null;
 
+// कोपऱ्यातील कंप्युटरसारखा माउस व कर्सर
+let cursorPt = { x: 0, y: 0 };
+let cursorStartPt = null;
+let cursorPadOn = true;
+let cursorStep = 0.25;
+
 const TOOL_SIZES = {
   wall: { label: "भिंत जाडी", def: 2, opts: [[0.375, '4.5"'], [0.5, '6"'], [0.75, '9"']] },
   door: { label: "दरवाजा", def: 1, opts: [[2.5, "2.5'"], [3, "3'"], [3.5, "3.5'"]] },
@@ -888,6 +894,37 @@ function drawGridLabels(W, H) {
   ctx.restore();
 }
 
+function drawCursorOverlay() {
+  if (!ctx || !canvas) return;
+  const p = toPx(cursorPt.x, cursorPt.y);
+
+  if (cursorStartPt) {
+    const s = toPx(cursorStartPt.x, cursorStartPt.y);
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = "#146c50";
+    ctx.lineWidth = 2;
+    lineBetween(s, p);
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#146c50";
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.strokeStyle = "#d32f2f";
+  ctx.lineWidth = 1.8;
+  lineBetween({ x: p.x - 16, y: p.y }, { x: p.x + 16, y: p.y });
+  lineBetween({ x: p.x, y: p.y - 16 }, { x: p.x, y: p.y + 16 });
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+  ctx.stroke();
+
+  label(p.x + 44, p.y - 14, `⊕ (${fmt(cursorPt.x)}, ${fmt(cursorPt.y)})`);
+  ctx.restore();
+}
+
 function redraw() {
   if (!ctx || !canvas) return;
   const W = canvas.clientWidth;
@@ -923,6 +960,172 @@ function redraw() {
     label(px.x + 36, px.y - 10, `(${fmt(pt.x)}, ${fmt(pt.y)})`);
     ctx.restore();
   }
+
+  drawCursorOverlay();
+}
+
+function commitItem(item) {
+  if (floorCount() > 1) {
+    item.fl = floorNow;
+    item.floors = floorCount();
+  }
+  undoStack.push([...drawings]);
+  drawings.push(item);
+  redraw();
+  updateSummary();
+  showMessage(`${tr(currentTool)} (${fmt(cursorPt.x)}, ${fmt(cursorPt.y)}) वर ठेवले.`);
+}
+
+function placeAtCursor() {
+  if (!currentUser) return showMessage("आधी लॉगिन करा.", true);
+  const tool = currentTool;
+  const isLineTool = ["wall", "beam", "foundation", "door", "window"].includes(tool);
+
+  if (isLineTool) {
+    if (!cursorStartPt) {
+      cursorStartPt = { ...cursorPt };
+      redraw();
+      showMessage(`सुरुवात सेट (${fmt(cursorPt.x)}, ${fmt(cursorPt.y)}). आता शेवटच्या जागी कर्सर नेऊन 'ठेवा' दाबा.`);
+      return;
+    }
+    const item = buildItem(cursorStartPt, cursorPt);
+    cursorStartPt = null;
+    if (!item) return showMessage("अंतर खूप कमी आहे.", true);
+    commitItem(item);
+    return;
+  }
+
+  const item = buildItem(cursorPt, cursorPt);
+  if (!item) return;
+  commitItem(item);
+}
+
+function setupCornerMousePad() {
+  const holder = document.querySelector(".canvas-container");
+  if (!holder || $("mouse-pad-widget")) return;
+
+  const wrap = document.createElement("div");
+  wrap.id = "mouse-pad-widget";
+  wrap.style.cssText = [
+    "position:fixed",
+    "right:10px",
+    "bottom:10px",
+    "z-index:999",
+    "background:rgba(255,255,255,0.96)",
+    "border:1.5px solid #146c50",
+    "border-radius:12px",
+    "padding:8px",
+    "box-shadow:0 6px 18px rgba(0,0,0,0.18)",
+    "display:flex",
+    "flex-direction:column",
+    "gap:6px",
+    "user-select:none",
+    "touch-action:none"
+  ].join(";");
+
+  wrap.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;font-weight:700;color:#146c50">
+      <span id="cursor-coords">⊕ 0' × 0'</span>
+      <button type="button" id="pad-toggle" style="padding:2px 6px;font-size:11px">−</button>
+    </div>
+    <div id="pad-body" style="display:flex;flex-direction:column;gap:6px">
+      <div id="trackpad" style="width:136px;height:86px;background:#eef6f2;border:1px dashed #146c50;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#2b463c">
+        🖱️ बोट फिरवा (कर्सर)
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;font-size:12px">
+        <button type="button" id="pad-step">3"</button>
+        <button type="button" id="pad-up">↑</button>
+        <button type="button" id="pad-cancel">✕</button>
+        <button type="button" id="pad-left">←</button>
+        <button type="button" id="pad-place" style="background:#146c50;color:#fff;font-weight:700">ठेवा</button>
+        <button type="button" id="pad-right">→</button>
+        <div></div>
+        <button type="button" id="pad-down">↓</button>
+        <div></div>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(wrap);
+
+  const updateCoords = () => {
+    const el = $("cursor-coords");
+    if (el) el.textContent = `⊕ ${fmt(cursorPt.x)}, ${fmt(cursorPt.y)}`;
+    if ($("pin-x")) $("pin-x").value = cursorPt.x;
+    if ($("pin-y")) $("pin-y").value = cursorPt.y;
+  };
+
+  const nudge = (dx, dy) => {
+    cursorPt = {
+      x: Math.max(0, snap(cursorPt.x + dx)),
+      y: Math.max(0, snap(cursorPt.y + dy))
+    };
+    updateCoords();
+    redraw();
+  };
+
+  const pad = $("trackpad");
+  let dragging = false;
+  let last = null;
+
+  pad.addEventListener("pointerdown", (e) => {
+    dragging = true;
+    last = { x: e.clientX, y: e.clientY };
+    pad.setPointerCapture(e.pointerId);
+  });
+
+  pad.addEventListener("pointermove", (e) => {
+    if (!dragging || !last) return;
+    const dx = (e.clientX - last.x) / (pxPerFt * 0.7);
+    const dy = (e.clientY - last.y) / (pxPerFt * 0.7);
+    last = { x: e.clientX, y: e.clientY };
+    cursorPt = {
+      x: Math.max(0, snap(cursorPt.x + dx)),
+      y: Math.max(0, snap(cursorPt.y + dy))
+    };
+    updateCoords();
+    redraw();
+  });
+
+  const stopPad = () => { dragging = false; last = null; };
+  pad.addEventListener("pointerup", stopPad);
+  pad.addEventListener("pointercancel", stopPad);
+
+  $("pad-up").onclick = () => nudge(0, -cursorStep);
+  $("pad-down").onclick = () => nudge(0, cursorStep);
+  $("pad-left").onclick = () => nudge(-cursorStep, 0);
+  $("pad-right").onclick = () => nudge(cursorStep, 0);
+
+  $("pad-step").onclick = () => {
+    cursorStep = cursorStep === 0.25 ? 1 : cursorStep === 1 ? 5 : 0.25;
+    $("pad-step").textContent = cursorStep === 0.25 ? '3"' : `${cursorStep}'`;
+  };
+
+  $("pad-place").onclick = placeAtCursor;
+  $("pad-cancel").onclick = () => {
+    cursorStartPt = null;
+    redraw();
+    showMessage("सुरुवातीचा पॉईंट रद्द केला.");
+  };
+
+  $("pad-toggle").onclick = () => {
+    cursorPadOn = !cursorPadOn;
+    $("pad-body").hidden = !cursorPadOn;
+    $("pad-toggle").textContent = cursorPadOn ? "−" : "+";
+  };
+
+  canvas?.addEventListener("pointerdown", (e) => {
+    if (EDIT_TOOLS[currentTool]) return;
+    const r = canvas.getBoundingClientRect();
+    cursorPt = {
+      x: Math.max(0, snap((e.clientX - r.left - ORIGIN.x) / pxPerFt)),
+      y: Math.max(0, snap((e.clientY - r.top - ORIGIN.y) / pxPerFt))
+    };
+    updateCoords();
+    redraw();
+  });
+
+  updateCoords();
 }
 
 function fillSizes() {
@@ -1064,6 +1267,7 @@ function injectDrawingTools() {
   $("zoom-out").onclick = () => { pxPerFt = Math.max(5, pxPerFt / 1.25); redraw(); };
   fillSizes();
   updateSummary();
+  setupCornerMousePad();
 }
 
 function circleCross(p, r, q, t) {
