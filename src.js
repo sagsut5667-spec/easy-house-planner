@@ -303,14 +303,51 @@ function resizeCanvas() {
 
 // ===== Drawing: real feet, AutoCAD-style but simple =====
 const PLAN_VERSION = 2;
-const COLORS = { plot: "#111111", wall: "#795548", door: "#ef6c00", window: "#1e88e5", room: "#8e24aa", column: "#d32f2f", beam: "#2e7d32", footing: "#c49000", foundation: "#757575" };
+const COLORS = {
+  plot: "#111111",
+  wall: "#795548",
+  door: "#ef6c00",
+  window: "#1e88e5",
+  room: "#8e24aa",
+  column: "#d32f2f",
+  beam: "#2e7d32",
+  footing: "#c49000",
+  foundation: "#757575",
+  stairs: "#5d4037",
+  bath: "#0288d1",
+  toilet: "#455a64",
+  kitchen: "#e65100",
+  pooja: "#fbc02d",
+  parking: "#37474f",
+  garden: "#2e7d32",
+  pool: "#00acc1",
+  balcony: "#8d6e63",
+  tank: "#0277bd",
+  septic: "#6d4c41"
+};
 const EDIT_TOOLS = { move: "हलवा", erase: "पुसा", copy: "कॉपी", rotate: "फिरवा", offset: "ऑफसेट" };
+const EXTRA_TOOLS = [
+  ["stairs", "जिना"],
+  ["bath", "बाथरूम"],
+  ["toilet", "टॉयलेट"],
+  ["kitchen", "किचन"],
+  ["pooja", "देवघर"],
+  ["parking", "पार्किंग"],
+  ["garden", "गार्डन"],
+  ["pool", "पूल"],
+  ["balcony", "बाल्कनी"],
+  ["tank", "टाकी"],
+  ["septic", "सेप्टिक"]
+];
+
 let autoAngle = true;
 const SNAP = 0.25;
-const ORIGIN = { x: 30, y: 30 };
+const ORIGIN = { x: 40, y: 34 };
 let pxPerFt = 15;
 let isDrawing = false;
 let startPoint = null;
+let cornerLock = false;
+let hoverPt = null;
 
 const TOOL_SIZES = {
   wall: { label: "भिंत जाडी", def: 2, opts: [[0.375, '4.5"'], [0.5, '6"'], [0.75, '9"']] },
@@ -320,8 +357,21 @@ const TOOL_SIZES = {
   column: { label: "कॉलम (इंच)", def: 1, opts: [[[9, 9], "9x9"], [[9, 12], "9x12"], [[12, 12], "12x12"], [[12, 15], "12x15"]] },
   beam: { label: "बीम (इंच)", def: 0, opts: [[[9, 12], "9x12"], [[9, 15], "9x15"], [[9, 18], "9x18"]] },
   footing: { label: "फुटिंग (फूट)", def: 1, opts: [[[3, 3], "3x3"], [[4, 4], "4x4"], [[5, 5], "5x5"], [[6, 6], "6x6"]] },
-  foundation: { label: "फाउंडेशन रुंदी", def: 1, opts: [[1.5, "1.5'"], [2, "2'"], [3, "3'"]] }
+  foundation: { label: "फाउंडेशन रुंदी", def: 1, opts: [[1.5, "1.5'"], [2, "2'"], [3, "3'"]] },
+  stairs: { label: "जिना (फूट)", def: 0, opts: [[[3.5, 10], "3.5'x10'"], [[4, 12], "4'x12'"], [[6, 10], "6'x10'"]] },
+  bath: { label: "बाथरूम (फूट)", def: 0, opts: [[[4, 7], "4'x7'"], [[5, 7], "5'x7'"], [[6, 6], "6'x6'"]] },
+  toilet: { label: "टॉयलेट (फूट)", def: 0, opts: [[[3.5, 4.5], "3.5'x4.5'"], [[4, 4.5], "4'x4.5'"], [[4, 5], "4'x5'"]] },
+  kitchen: { label: "किचन (फूट)", def: 0, opts: [[[8, 10], "8'x10'"], [[10, 10], "10'x10'"], [[10, 12], "10'x12'"]] },
+  pooja: { label: "देवघर (फूट)", def: 0, opts: [[[3, 4], "3'x4'"], [[4, 5], "4'x5'"], [[5, 5], "5'x5'"]] },
+  parking: { label: "पार्किंग (फूट)", def: 0, opts: [[[9, 16], "9'x16'"], [[10, 18], "10'x18'"], [[12, 20], "12'x20'"]] },
+  garden: { label: "गार्डन (फूट)", def: 0, opts: [[[8, 12], "8'x12'"], [[12, 16], "12'x16'"], [[15, 20], "15'x20'"]] },
+  pool: { label: "पूल (फूट)", def: 0, opts: [[[10, 16], "10'x16'"], [[12, 20], "12'x20'"]] },
+  balcony: { label: "बाल्कनी (फूट)", def: 0, opts: [[[4, 10], "4'x10'"], [[5, 12], "5'x12'"]] },
+  tank: { label: "टाकी (फूट)", def: 0, opts: [[[4, 4], "4'x4'"], [[5, 5], "5'x5'"]] },
+  septic: { label: "सेप्टिक (फूट)", def: 0, opts: [[[5, 8], "5'x8'"], [[6, 10], "6'x10'"]] }
 };
+
+const BLOCK_TOOLS = new Set(Object.keys(TOOL_SIZES).filter((k) => !["wall", "door", "window", "column", "footing", "foundation"].includes(k)));
 
 const snap = (v) => Math.round(v / SNAP) * SNAP;
 const toPx = (x, y) => ({ x: ORIGIN.x + x * pxPerFt, y: ORIGIN.y + y * pxPerFt });
@@ -334,13 +384,23 @@ function fmt(ft) {
 }
 
 function currentSize() {
-  const cfg = TOOL_SIZES[currentTool];
+  const cfg = TOOL_SIZES[currentTool] || TOOL_SIZES.wall;
   const idx = Number($("size-select")?.value ?? cfg.def);
   return (cfg.opts[idx] || cfg.opts[cfg.def])[0];
 }
 
+function applyCornerLock(pt) {
+  const xIn = $("pin-x")?.value;
+  const yIn = $("pin-y")?.value;
+  if (cornerLock && xIn !== "" && yIn !== "" && Number.isFinite(Number(xIn)) && Number.isFinite(Number(yIn))) {
+    return { x: snap(Number(xIn)), y: snap(Number(yIn)) };
+  }
+  return pt;
+}
+
 function getCanvasPoint(event) {
   const r = canvas.getBoundingClientRect();
+  let pt;
   if (!EDIT_TOOLS[currentTool]) {
     const px = (event.clientX - r.left - ORIGIN.x) / pxPerFt;
     const py = (event.clientY - r.top - ORIGIN.y) / pxPerFt;
@@ -352,12 +412,17 @@ function getCanvasPoint(event) {
         if (dist < min) { min = dist; hit = { x, y }; }
       });
     });
-    if (hit) return hit;
+    pt = hit || {
+      x: snap((event.clientX - r.left - ORIGIN.x) / pxPerFt),
+      y: snap((event.clientY - r.top - ORIGIN.y) / pxPerFt)
+    };
+  } else {
+    pt = {
+      x: snap((event.clientX - r.left - ORIGIN.x) / pxPerFt),
+      y: snap((event.clientY - r.top - ORIGIN.y) / pxPerFt)
+    };
   }
-  return {
-    x: snap((event.clientX - r.left - ORIGIN.x) / pxPerFt),
-    y: snap((event.clientY - r.top - ORIGIN.y) / pxPerFt)
-  };
+  return cornerLock ? applyCornerLock(pt) : pt;
 }
 
 function endPoint(a, raw, tool, size) {
@@ -388,6 +453,12 @@ function endPoint(a, raw, tool, size) {
 function buildItem(a, raw) {
   const tool = currentTool;
   const size = currentSize();
+  if (BLOCK_TOOLS.has(tool) && tool !== "room") {
+    const [w, h] = Array.isArray(size) ? size : [6, 6];
+    const ang = autoAngle ? plotAngle(0) : ((Number($("angle-input")?.value) || 0) * Math.PI) / 180;
+    const p = cornerLock ? applyCornerLock(a) : a;
+    return { tool, x1: p.x, y1: p.y, x2: p.x + w, y2: p.y + h, w, h, size, ang };
+  }
   if (tool === "column" || tool === "footing") {
     const ang = autoAngle ? plotAngle(0) : (Number($("angle-input")?.value) || 0) * Math.PI / 180;
     return { tool, x1: a.x, y1: a.y, x2: a.x, y2: a.y, size, ang };
@@ -469,12 +540,13 @@ function pickItem(p) {
   let best = -1;
   let min = 16 / pxPerFt;
   drawings.forEach((d, i) => {
-    if (["plot", "garden", "pool"].includes(d.tool) || !onFloor(d)) return;
+    if (d.tool === "plot" || !onFloor(d)) return;
     let dist = segDist(p, { x: d.x1, y: d.y1 }, { x: d.x2, y: d.y2 });
-    if (d.tool === "room") {
-      const q = turn(p, { x: (d.x1 + d.x2) / 2, y: (d.y1 + d.y2) / 2 }, -(d.ang || 0));
-      const c = [{ x: d.x1, y: d.y1 }, { x: d.x2, y: d.y1 }, { x: d.x2, y: d.y2 }, { x: d.x1, y: d.y2 }];
-      dist = Math.min(...c.map((a, j) => segDist(q, a, c[(j + 1) % 4])));
+    if (d.tool === "room" || BLOCK_TOOLS.has(d.tool)) {
+      const w = d.w ?? Math.abs(d.x2 - d.x1);
+      const h = d.h ?? Math.abs(d.y2 - d.y1);
+      const c = [{ x: d.x1, y: d.y1 }, { x: d.x1 + w, y: d.y1 }, { x: d.x1 + w, y: d.y1 + h }, { x: d.x1, y: d.y1 + h }];
+      dist = Math.min(...c.map((a, j) => segDist(p, a, c[(j + 1) % 4])));
     }
     if (dist <= min) { min = dist; best = i; }
   });
@@ -490,7 +562,7 @@ function editedItem(end) {
   if (currentTool === "move" || currentTool === "copy") return dx || dy ? shift(dx, dy) : null;
   if (currentTool === "rotate") {
     const t = ((Number($("angle-input")?.value) || 90) * Math.PI) / 180;
-    if (d.tool === "room" || d.tool === "column" || d.tool === "footing") return { ...d, ang: (d.ang || 0) + t };
+    if (d.tool === "room" || d.tool === "column" || d.tool === "footing" || BLOCK_TOOLS.has(d.tool)) return { ...d, ang: (d.ang || 0) + t };
     const c = { x: (d.x1 + d.x2) / 2, y: (d.y1 + d.y2) / 2 };
     const a = turn({ x: d.x1, y: d.y1 }, c, t);
     const b = turn({ x: d.x2, y: d.y2 }, c, t);
@@ -498,7 +570,7 @@ function editedItem(end) {
   }
   if (currentTool === "offset") {
     const len = Math.hypot(d.x2 - d.x1, d.y2 - d.y1);
-    if (!len || d.tool === "room") return null;
+    if (!len || d.tool === "room" || BLOCK_TOOLS.has(d.tool)) return null;
     const nx = -(d.y2 - d.y1) / len;
     const ny = (d.x2 - d.x1) / len;
     const side = dx * nx + dy * ny;
@@ -552,6 +624,46 @@ function drawItem(it, preview) {
   if (!preview && !onFloor(it)) return;
   if (!preview && it.auto && !viewOnly && ["beam", "footing", "foundation"].includes(it.tool)) return;
   hideText = !preview && !["label", "garden", "pool"].includes(it.tool) && (!!faded(it) || !!(it.auto && !viewOnly));
+
+  if (BLOCK_TOOLS.has(it.tool) && it.tool !== "room") {
+    const p = toPx(it.x1, it.y1);
+    const w = (it.w ?? Math.abs(it.x2 - it.x1)) * pxPerFt;
+    const h = (it.h ?? Math.abs(it.y2 - it.y1)) * pxPerFt;
+    ctx.save();
+    if (preview) ctx.globalAlpha = 0.65;
+    if (faded(it)) ctx.globalAlpha = 0.15;
+    ctx.translate(p.x, p.y);
+    if (it.ang) ctx.rotate(it.ang);
+    ctx.fillStyle = (COLORS[it.tool] || "#666") + "26";
+    ctx.strokeStyle = COLORS[it.tool] || "#333";
+    ctx.lineWidth = 2;
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeRect(0, 0, w, h);
+    if (it.tool === "stairs") {
+      ctx.beginPath();
+      for (let i = 1; i < 10; i++) {
+        const y = (h * i) / 10;
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+      }
+      ctx.stroke();
+    }
+    const labelMap = {
+      stairs: "जिना", bath: "बाथरूम", toilet: "टॉयलेट", kitchen: "किचन",
+      pooja: "देवघर", parking: "पार्किंग", garden: "गार्डन", pool: "पूल",
+      balcony: "बाल्कनी", tank: "टाकी", septic: "सेप्टिक"
+    };
+    ctx.fillStyle = "#1b2622";
+    ctx.font = "bold 11px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(tr(labelMap[it.tool] || it.tool), w / 2, h / 2 - 7);
+    ctx.font = "10px sans-serif";
+    ctx.fillText(`${fmt(w / pxPerFt)}×${fmt(h / pxPerFt)}`, w / 2, h / 2 + 7);
+    ctx.restore();
+    return;
+  }
+
   if (it.tool === "garden" || it.tool === "pool") {
     const p = toPx(it.x1, it.y1);
     const q = toPx(it.x2, it.y2);
@@ -686,7 +798,7 @@ function fitPlot() {
   ORIGIN.y = HOME.y;
   const mx = Math.max(...plot.flatMap((d) => [d.x1, d.x2]));
   const my = Math.max(...plot.flatMap((d) => [d.y1, d.y2]));
-  pxPerFt = Math.max(3, Math.min((canvas.clientWidth - ORIGIN.x - 20) / mx, (canvas.clientHeight - ORIGIN.y - 20) / my));
+  pxPerFt = Math.max(3, Math.min((canvas.clientWidth - ORIGIN.x - 45) / mx, (canvas.clientHeight - ORIGIN.y - 36) / my));
 }
 
 let dimsOn = true;
@@ -732,29 +844,85 @@ function drawDimensions(list) {
   });
 }
 
+function drawGridLabels(W, H) {
+  ctx.save();
+  ctx.font = "bold 11px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  const drawBadge = (text, x, y) => {
+    const padX = 4;
+    const w = ctx.measureText(text).width + padX * 2;
+    const h = 16;
+    const bx = Math.max(2, Math.min(W - w - 2, x - w / 2));
+    const by = Math.max(2, Math.min(H - h - 2, y - h / 2));
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+    ctx.strokeStyle = "#146c50";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, w, h, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#111827";
+    ctx.fillText(text, bx + w / 2, by + h / 2 + 0.5);
+  };
+
+  for (let i = 0; ORIGIN.x + i * pxPerFt < W; i++) {
+    if (i % 5 !== 0) continue;
+    const x = ORIGIN.x + i * pxPerFt;
+    const labelTxt = `${i}'`;
+    drawBadge(labelTxt, x, 12);
+    drawBadge(labelTxt, x, H - 12);
+  }
+
+  for (let j = 0; ORIGIN.y + j * pxPerFt < H; j++) {
+    if (j % 5 !== 0) continue;
+    const y = ORIGIN.y + j * pxPerFt;
+    const labelTxt = `${j}'`;
+    drawBadge(labelTxt, 20, y);
+    drawBadge(labelTxt, W - 20, y);
+  }
+
+  ctx.restore();
+}
+
 function redraw() {
   if (!ctx || !canvas) return;
   const W = canvas.clientWidth;
   const H = canvas.clientHeight;
   ctx.clearRect(0, 0, W, H);
   ctx.lineWidth = 1;
-  ctx.font = "9px sans-serif";
-  ctx.fillStyle = "#999";
   for (let i = 0; ORIGIN.x + i * pxPerFt < W; i++) {
     const x = ORIGIN.x + i * pxPerFt;
     ctx.strokeStyle = i % 5 === 0 ? "#c4c4c4" : "#ececec";
     lineBetween({ x, y: 0 }, { x, y: H });
-    if (i % 5 === 0) ctx.fillText(`${i}'`, x + 2, 10);
   }
   for (let j = 0; ORIGIN.y + j * pxPerFt < H; j++) {
     const y = ORIGIN.y + j * pxPerFt;
     ctx.strokeStyle = j % 5 === 0 ? "#c4c4c4" : "#ececec";
     lineBetween({ x: 0, y }, { x: W, y });
-    if (j % 5 === 0 && j) ctx.fillText(`${j}'`, 2, y - 2);
   }
   drawPhoto();
   openingsLast(drawings).forEach((it) => drawItem(it, false));
   if (dimsOn && !viewOnly) drawDimensions(drawings.filter((d) => onFloor(d)));
+  drawGridLabels(W, H);
+
+  if (cornerLock) {
+    const pt = hoverPt || applyCornerLock({ x: 0, y: 0 });
+    const px = toPx(pt.x, pt.y);
+    ctx.save();
+    ctx.strokeStyle = "#d32f2f";
+    ctx.lineWidth = 1.5;
+    lineBetween({ x: px.x - 14, y: px.y }, { x: px.x + 14, y: px.y });
+    lineBetween({ x: px.x, y: px.y - 14 }, { x: px.x, y: px.y + 14 });
+    ctx.beginPath();
+    ctx.arc(px.x, px.y, 5, 0, Math.PI * 2);
+    ctx.stroke();
+    label(px.x + 36, px.y - 10, `(${fmt(pt.x)}, ${fmt(pt.y)})`);
+    ctx.restore();
+  }
 }
 
 function fillSizes() {
@@ -815,7 +983,8 @@ function injectDrawingTools() {
   canvas.style.touchAction = "none";
   const holder = canvas.closest(".canvas-container") || canvas.parentElement;
   const toolRow = $("draw-room")?.parentElement;
-  [["column", "कॉलम"], ["beam", "बीम"], ["footing", "फुटिंग"], ["foundation", "फाउंडेशन"]].forEach(([tool, name]) => {
+  [["column", "कॉलम"], ["beam", "बीम"], ["footing", "फुटिंग"], ["foundation", "फाउंडेशन"], ...EXTRA_TOOLS].forEach(([tool, name]) => {
+    if ($(`draw-${tool}`)) return;
     const b = document.createElement("button");
     b.type = "button";
     b.id = `draw-${tool}`;
@@ -832,6 +1001,45 @@ function injectDrawingTools() {
     <input id="angle-input" type="number" step="1" inputmode="numeric" placeholder="कोन (अंश)">
     <button type="button" id="zoom-out">−</button><button type="button" id="zoom-in">＋</button>`;
   holder.before(bar);
+
+  const lockBar = document.createElement("div");
+  lockBar.id = "corner-lock-bar";
+  lockBar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0;font-size:12px";
+  lockBar.innerHTML = `
+    <button type="button" id="toggle-corner-lock">🎯 लॉक: बंद</button>
+    <input id="pin-x" type="number" step="0.25" placeholder="X (फूट)" style="width:76px">
+    <input id="pin-y" type="number" step="0.25" placeholder="Y (फूट)" style="width:76px">
+    <button type="button" id="place-at-pin">ठेवा</button>`;
+  holder.before(lockBar);
+
+  $("toggle-corner-lock").onclick = () => {
+    cornerLock = !cornerLock;
+    $("toggle-corner-lock").textContent = cornerLock ? "🎯 लॉक: चालू" : "🎯 लॉक: बंद";
+    redraw();
+  };
+
+  $("place-at-pin").onclick = () => {
+    const x = snap(Number($("pin-x").value) || 0);
+    const y = snap(Number($("pin-y").value) || 0);
+    const item = buildItem({ x, y }, { x, y });
+    if (!item) return;
+    if (floorCount() > 1) { item.fl = floorNow; item.floors = floorCount(); }
+    undoStack.push([...drawings]);
+    drawings.push(item);
+    redraw();
+    updateSummary();
+  };
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (!cornerLock) return;
+    const r = canvas.getBoundingClientRect();
+    hoverPt = {
+      x: snap((e.clientX - r.left - ORIGIN.x) / pxPerFt),
+      y: snap((e.clientY - r.top - ORIGIN.y) / pxPerFt)
+    };
+    redraw();
+  });
+
   Object.entries(EDIT_TOOLS).forEach(([tool, name]) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -1566,6 +1774,17 @@ const WORDS = Object.fromEntries(`भिंत|दीवार|Wall
 बीम|बीम|Beam
 फुटिंग|फुटिंग|Footing
 फाउंडेशन|फाउंडेशन|Foundation
+जिना|सीढ़ी|Stairs
+बाथरूम|बाथरूम|Bath
+टॉयलेट|टॉयलेट|Toilet
+किचन|रसोई|Kitchen
+देवघर|पूजा घर|Pooja
+पार्किंग|पार्किंग|Parking
+गार्डन|बगीचा|Garden
+पूल|पूल|Pool
+बाल्कनी|बालकनी|Balcony
+टाकी|टंकी|Tank
+सेप्टिक|सेप्टिक|Septic
 हलवा|खिसकाएं|Move
 पुसा|मिटाएं|Erase
 कॉपी|कॉपी|Copy
@@ -1631,7 +1850,6 @@ WhatsApp वर कोड पाठवा|WhatsApp पर कोड भेजे
 खोदकाम|खुदाई|Excavation
 प्लिंथ बीम|प्लिंथ बीम|Plinth beam
 स्लॅब|स्लॅब|Slab
-जिना|सीढ़ी|Stairs
 लिंटल|लिंटल|Lintel
 छज्जा|छज्जा|Chajja
 वीट/ब्लॉक काम|ईंट/ब्लॉक काम|Brick/block work
@@ -1646,45 +1864,7 @@ WhatsApp वर कोड पाठवा|WhatsApp पर कोड भेजे
 दरवाजे-खिडक्या|दरवाजे-खिड़कियां|Doors and windows
 रंगकाम|पेंटिंग|Painting
 ग्रिल|ग्रिल|Grill
-कर्ण: समोरचा डावा ते मागचा उजवा कोपरा (फूट)|विकर्ण: सामने बायां से पीछे दायां कोना (फुट)|Diagonal: front-left to back-right (ft)
-आर्किटेक्ट|आर्किटेक्ट|Architect
-इंजिनियर|इंजीनियर|Engineer
-इंटिरियर डिझायनर|इंटीरियर डिज़ाइनर|Interior designer
-सर्व्हेअर|सर्वेयर|Surveyor
-वास्तु सल्लागार|वास्तु सलाहकार|Vastu consultant
-कॉन्ट्रॅक्टर|ठेकेदार|Contractor
-गवंडी|राजमिस्त्री|Mason
-मजूर|मजदूर|Labourer
-बिगारी|बेलदार|Helper
-पाया खोदणारे|नींव खुदाई|Excavation workers
-JCB मालक|JCB मालिक|JCB owner
-सेंट्रिंग|सेंटरिंग|Centering
-स्टील फिटर|सरिया फिटर|Steel fitter
-बोअरवेल|बोरवेल|Borewell
-सुतार|बढ़ई|Carpenter
-फर्निचर|फर्नीचर|Furniture
-पेंटर|पेंटर|Painter
-POP / सीलिंग|POP / सीलिंग|POP / Ceiling
-टाइल्स / ग्रॅनाइट|टाइल्स / ग्रेनाइट|Tiles / Granite
-वेल्डर / फॅब्रिकेटर|वेल्डर / फैब्रिकेटर|Welder / Fabricator
-काच / अॅल्युमिनियम|कांच / एल्युमिनियम|Glass / Aluminium
-इलेक्ट्रिशियन|इलेक्ट्रीशियन|Electrician
-प्लंबर|प्लंबर|Plumber
-सोलर|सोलर|Solar
-लिफ्ट|लिफ्ट|Lift
-पेस्ट कंट्रोल|पेस्ट कंट्रोल|Pest control
-साफसफाई|साफ-सफाई|Cleaning
-दुकानदार|दुकानदार|Shopkeeper
-सिमेंट / स्टील दुकान|सीमेंट / स्टील दुकान|Cement / steel shop
-वीट / वाळू / खडी|ईंट / रेत / गिट्टी|Brick / sand / aggregate
-हार्डवेअर|हार्डवेयर|Hardware
-सॅनिटरी|सैनिटरी|Sanitary
-इलेक्ट्रिकल दुकान|इलेक्ट्रिकल दुकान|Electrical shop
-रंग दुकान|पेंट दुकान|Paint shop
-पाणी टँकर|पानी टैंकर|Water tanker
-मालवाहतूक|माल ढुलाई|Transport
-सर्व्हिस|सर्विस|Service
-इतर काम|अन्य काम|Other work`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; }));
+कर्ण: समोरचा डावा ते मागचा उजवा कोपरा (फूट)|विकर्ण: सामने बायां से पीछे दायां कोना (फुट)|Diagonal: front-left to back-right (ft)`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; }));
 
 function tr(text) {
   const lang = $("language-select")?.value || "mr";
@@ -1725,21 +1905,27 @@ function renderSizeList() {
   if (!el) return;
   const count = {};
   drawings.forEach((d) => {
-    if (["plot", "label", "garden", "pool"].includes(d.tool)) return;
+    if (["plot", "label"].includes(d.tool)) return;
     const size = Array.isArray(d.size) ? ` ${d.size[0]}x${d.size[1]}` : "";
     const key = `${d.tool}|${size}`;
     count[key] ??= { n: 0, len: 0 };
     count[key].n += 1;
     count[key].len += Math.hypot(d.x2 - d.x1, d.y2 - d.y1);
   });
-  const names = { wall: "भिंत", door: "दरवाजा", window: "खिडकी", room: "खोली", column: "कॉलम", beam: "बीम", footing: "फुटिंग", foundation: "फाउंडेशन" };
+  const names = {
+    wall: "भिंत", door: "दरवाजा", window: "खिडकी", room: "खोली", column: "कॉलम",
+    beam: "बीम", footing: "फुटिंग", foundation: "फाउंडेशन", stairs: "जिना",
+    bath: "बाथरूम", toilet: "टॉयलेट", kitchen: "किचन", pooja: "देवघर",
+    parking: "पार्किंग", garden: "गार्डन", pool: "पूल", balcony: "बाल्कनी",
+    tank: "टाकी", septic: "सेप्टिक"
+  };
   el.textContent = "";
   Object.entries(count).forEach(([key, v]) => {
     const [tool, size] = key.split("|");
     const line = document.createElement("p");
     const amount = ["wall", "beam", "foundation"].includes(tool) ? fmt(v.len) : `× ${v.n}`;
-    line.textContent = `${tr(names[tool])}${size} ${amount}`;
-    line.style.borderLeft = `4px solid ${COLORS[tool]}`;
+    line.textContent = `${tr(names[tool] || tool)}${size} ${amount}`;
+    line.style.borderLeft = `4px solid ${COLORS[tool] || "#555"}`;
     el.appendChild(line);
   });
 }
@@ -2110,7 +2296,7 @@ document.addEventListener("click", (e) => {
   holder.addEventListener("pointercancel", lift, true);
 })();
 
-// ===== 3D नकाशा (मजला स्विचर + खोल्यांची नावे + स्ट्रक्चर इन्स्पेक्टर) =====
+// ===== 3D नकाशा =====
 Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|Floors
 तळमजला|भूतल|Ground floor
 मागे गार्डन|पीछे बगीचा|Back garden
@@ -2295,14 +2481,14 @@ Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|F
     for (let f = startF; f <= endF; f++) {
       const z = (activeFloor === -1 ? f : 0) * 10.5;
       drawings.filter((d) => onFloor(d, f)).forEach((d) => {
+        if (BLOCK_TOOLS.has(d.tool) && d.tool !== "room") {
+          const w = d.w ?? Math.abs(d.x2 - d.x1);
+          const h = d.h ?? Math.abs(d.y2 - d.y1);
+          ground.push({ color: (COLORS[d.tool] || "#999") + "88", p: [[d.x1, d.y1, z + 0.1], [d.x1 + w, d.y1, z + 0.1], [d.x1 + w, d.y1 + h, z + 0.1], [d.x1, d.y1 + h, z + 0.1]] });
+          if (labelsOn) roomLabels.push({ x: d.x1 + w / 2, y: d.y1 + h / 2, z: z + 0.6, name: tr(d.tool), dim: `${fmt(w)}×${fmt(h)}` });
+        }
         if (d.tool === "label") {
           roomLabels.push({ x: d.x1, y: d.y1, z: z + 0.5, name: tr(d.name), dim: d.dim || "" });
-          if (d.name === "जिना" && (activeFloor === -1 ? f < n - 1 : true)) {
-            for (let i = 0; i < 12; i++) {
-              const y = d.y1 - d.h / 2 + (d.h * i) / 12;
-              prism(faces, d.x1, y, d.x1, y + d.h / 12, d.w / 2, z, z + (10.5 * (i + 1)) / 12, "#bdbdbd");
-            }
-          }
         }
         if (d.tool === "room" && labelsOn) {
           roomLabels.push({
@@ -2441,7 +2627,6 @@ Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|F
 // ===== मजला निवड =====
 Object.assign(WORDS, Object.fromEntries(`छत|छत|Roof
 बाल्कनी|बालकनी|Balcony
-जिना|सीढ़ी|Stairs
 पहिला मजला|पहली मंज़िल|First floor
 दुसरा मजला|दूसरी मंज़िल|Second floor
 तिसरा मजला|तीसरी मंज़िल|Third floor`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
@@ -2464,15 +2649,6 @@ Object.assign(WORDS, Object.fromEntries(`छत|छत|Roof
   if ($("size-list")) new MutationObserver(fill).observe($("size-list"), { childList: true });
   fill();
 })();
-
-Object.assign(WORDS, Object.fromEntries(`खोल्या बसत नाहीत. उपलब्ध जागा (फूट)|कमरे नहीं आते। उपलब्ध जगह (फुट)|Rooms do not fit. Available space (ft)
-किमान लागणारी जागा (फूट)|कम से कम जगह (फुट)|Minimum space needed (ft)
-BHK, पार्किंग, गार्डन, पूल किंवा मोकळी जागा कमी करा.|BHK, पार्किंग, बगीचा, पूल या खाली जगह घटाएं।|Reduce BHK, parking, garden, pool or setback.
-जागा कमी असल्याने खोल्या लहान केल्या आहेत.|जगह कम होने से कमरे छोटे किए हैं।|Rooms were made smaller to fit.`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
-
-Object.assign(WORDS, Object.fromEntries(`वरून|ऊपर से|Top view
-एका बोटाने फिरवा, दोन बोटांनी झूम करा.|एक उंगली से घुमाएं, दो से ज़ूम करें।|Drag to rotate, pinch to zoom.
-आधी 🏠 ऑटो मधून नकाशा तयार करा किंवा भिंती काढा.|पहले 🏠 ऑटो से नक्शा बनाएं या दीवारें खींचें।|Create an auto plan or draw walls first.`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
 
 // ===== मापानुसार PDF आणि DXF =====
 function pageImage(list, floor) {
@@ -2544,66 +2720,27 @@ function makeDxf(list) {
   const items = Array.isArray(list) ? list : [];
   const n = items.find((d) => d.floors)?.floors || 1;
   const en = {
-    "बेडरूम": "Bedroom",
-    "हॉल": "Hall",
-    "किचन": "Kitchen",
-    "बाथ-WC": "Bath-WC",
-    "देवघर": "Pooja",
-    "जिना": "Stairs",
-    "पार्किंग": "Parking",
-    "दुकान": "Shop",
-    "बाल्कनी": "Balcony"
+    "बेडरूम": "Bedroom", "हॉल": "Hall", "किचन": "Kitchen", "बाथ-WC": "Bath-WC",
+    "देवघर": "Pooja", "जिना": "Stairs", "पार्किंग": "Parking", "दुकान": "Shop", "बाल्कनी": "Balcony"
   };
 
   const coords = items.flatMap((d) => [d.x1, d.x2]).filter((v) => Number.isFinite(v));
   const maxX = coords.length ? Math.max(...coords) : 20;
   const spread = Math.max(20, maxX + 10);
 
-  const layerColor = {
-    PLOT: 7,
-    WALL: 30,
-    DOOR: 40,
-    WINDOW: 5,
-    ROOM: 6,
-    COLUMN: 1,
-    BEAM: 3,
-    FOOTING: 2,
-    FOUNDATION: 8,
-    DIM: 4
-  };
-
-  const cleanText = (v) =>
-    String(v ?? "")
-      .replace(/[^\x20-\x7E]/g, "")
-      .trim() || "Plan";
-
+  const layerColor = { PLOT: 7, WALL: 30, DOOR: 40, WINDOW: 5, ROOM: 6, COLUMN: 1, BEAM: 3, FOOTING: 2, FOUNDATION: 8, DIM: 4 };
+  const cleanText = (v) => String(v ?? "").replace(/[^\x20-\x7E]/g, "").trim() || "Plan";
   const layerNames = new Set(["0"]);
   const entities = [];
 
   const pushLine = (layer, x1, y1, x2, y2) => {
     layerNames.add(layer);
-    entities.push(
-      "0", "LINE",
-      "8", layer,
-      "10", Number(x1).toFixed(3),
-      "20", Number(-y1).toFixed(3),
-      "11", Number(x2).toFixed(3),
-      "21", Number(-y2).toFixed(3)
-    );
+    entities.push("0", "LINE", "8", layer, "10", Number(x1).toFixed(3), "20", Number(-y1).toFixed(3), "11", Number(x2).toFixed(3), "21", Number(-y2).toFixed(3));
   };
-
   const pushText = (layer, x, y, value, height = 0.6) => {
     layerNames.add(layer);
-    entities.push(
-      "0", "TEXT",
-      "8", layer,
-      "10", Number(x).toFixed(3),
-      "20", Number(-y).toFixed(3),
-      "40", height,
-      "1", cleanText(value)
-    );
+    entities.push("0", "TEXT", "8", layer, "10", Number(x).toFixed(3), "20", Number(-y).toFixed(3), "40", height, "1", cleanText(value));
   };
-
   const pushLoop = (layer, pts) => {
     pts.forEach((a, i) => {
       const b = pts[(i + 1) % pts.length];
@@ -2614,65 +2751,38 @@ function makeDxf(list) {
   for (let f = 0; f < n; f++) {
     const off = f * spread;
     const here = items.filter((d) => onFloor(d, f));
-
     here.forEach((d) => {
       const base = String(d.tool || "WALL").toUpperCase();
       const layer = `F${f}_${base}`;
-
       if (d.tool === "label") {
-        const labelEn = en[d.name] || cleanText(d.name);
-        pushText(`F${f}_ROOM`, d.x1 + off, d.y1, `${labelEn} ${cleanText(d.dim)}`, 0.65);
+        pushText(`F${f}_ROOM`, d.x1 + off, d.y1, `${en[d.name] || cleanText(d.name)} ${cleanText(d.dim)}`, 0.65);
         return;
       }
-
+      if (BLOCK_TOOLS.has(d.tool) && d.tool !== "room") {
+        const w = d.w ?? Math.abs(d.x2 - d.x1);
+        const h = d.h ?? Math.abs(d.y2 - d.y1);
+        pushLoop(layer, [[d.x1 + off, d.y1], [d.x1 + off + w, d.y1], [d.x1 + off + w, d.y1 + h], [d.x1 + off, d.y1 + h]]);
+        pushText(layer, d.x1 + off + w / 2, d.y1 + h / 2, base, 0.55);
+        return;
+      }
       if (d.tool === "column" || d.tool === "footing") {
         const unit = d.tool === "column" ? 12 : 1;
         const sw = Array.isArray(d.size) ? d.size[0] : 9;
         const sh = Array.isArray(d.size) ? d.size[1] : 9;
-        const w = sw / unit / 2;
-        const h = sh / unit / 2;
-        const t = d.ang || 0;
-        const pts = [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => [
-          d.x1 + off + (x * Math.cos(t) - y * Math.sin(t)),
-          d.y1 + (x * Math.sin(t) + y * Math.cos(t))
-        ]);
-        pushLoop(layer, pts);
+        const w = sw / unit / 2, h = sh / unit / 2, t = d.ang || 0;
+        pushLoop(layer, [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => [d.x1 + off + (x * Math.cos(t) - y * Math.sin(t)), d.y1 + (x * Math.sin(t) + y * Math.cos(t))]));
         return;
       }
-
       if (["room", "garden", "pool"].includes(d.tool)) {
-        pushLoop(layer, [
-          [d.x1 + off, d.y1],
-          [d.x2 + off, d.y1],
-          [d.x2 + off, d.y2],
-          [d.x1 + off, d.y2]
-        ]);
+        pushLoop(layer, [[d.x1 + off, d.y1], [d.x2 + off, d.y1], [d.x2 + off, d.y2], [d.x1 + off, d.y2]]);
         return;
       }
-
       const len = Math.hypot(d.x2 - d.x1, d.y2 - d.y1);
-      const thick =
-        d.tool === "wall" || d.tool === "foundation"
-          ? Number(d.size) || 0
-          : d.tool === "beam" && Array.isArray(d.size)
-            ? d.size[0] / 12
-            : 0;
-
-      if (!thick || !len) {
-        pushLine(layer, d.x1 + off, d.y1, d.x2 + off, d.y2);
-        return;
-      }
-
-      const nx = (-(d.y2 - d.y1) / len) * (thick / 2);
-      const ny = ((d.x2 - d.x1) / len) * (thick / 2);
-      pushLoop(layer, [
-        [d.x1 + off + nx, d.y1 + ny],
-        [d.x2 + off + nx, d.y2 + ny],
-        [d.x2 + off - nx, d.y2 - ny],
-        [d.x1 + off - nx, d.y1 - ny]
-      ]);
+      const thick = d.tool === "wall" || d.tool === "foundation" ? Number(d.size) || 0 : d.tool === "beam" && Array.isArray(d.size) ? d.size[0] / 12 : 0;
+      if (!thick || !len) return pushLine(layer, d.x1 + off, d.y1, d.x2 + off, d.y2);
+      const nx = (-(d.y2 - d.y1) / len) * (thick / 2), ny = ((d.x2 - d.x1) / len) * (thick / 2);
+      pushLoop(layer, [[d.x1 + off + nx, d.y1 + ny], [d.x2 + off + nx, d.y2 + ny], [d.x2 + off - nx, d.y2 - ny], [d.x1 + off - nx, d.y1 - ny]]);
     });
-
     if (typeof dimensionLines === "function") {
       dimensionLines(here).forEach((d) => {
         const layer = `F${f}_DIM`;
@@ -2690,25 +2800,11 @@ function makeDxf(list) {
   });
   layerTable.push("0", "ENDTAB", "0", "ENDSEC");
 
-  const header = [
-    "0", "SECTION",
-    "2", "HEADER",
-    "9", "$ACADVER", "1", "AC1009",
-    "9", "$INSUNITS", "70", "1",
-    "0", "ENDSEC"
-  ];
-
-  const dxf = [
-    ...header,
+  return new Blob([
+    "0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "9", "$INSUNITS", "70", "1", "0", "ENDSEC",
     ...layerTable,
-    "0", "SECTION",
-    "2", "ENTITIES",
-    ...entities,
-    "0", "ENDSEC",
-    "0", "EOF"
-  ].join("\n");
-
-  return new Blob([dxf], { type: "application/dxf" });
+    "0", "SECTION", "2", "ENTITIES", ...entities, "0", "ENDSEC", "0", "EOF"
+  ].join("\n"), { type: "application/dxf" });
 }
 
 async function exportPlan(kind) {
@@ -2744,12 +2840,6 @@ async function exportPlan(kind) {
   });
   host.appendChild(row);
 })();
-
-Object.assign(WORDS, Object.fromEntries(`📄 PDF डाउनलोड|📄 PDF डाउनलोड|📄 Download PDF
-📐 DXF डाउनलोड|📐 DXF डाउनलोड|📐 Download DXF
-↔ मापरेषा चालू/बंद|↔ माप रेखा चालू/बंद|↔ Dimensions on/off
-आधी नकाशा जतन करा.|पहले नक्शा सेव करें।|Save the plan first.
-शेवटचा जतन केलेला नकाशा डाउनलोड होईल आणि 1 क्रेडिट वापरले जाईल. पुढे जायचे?|आखिरी सेव नक्शा डाउनलोड होगा और 1 क्रेडिट लगेगा। आगे बढ़ें?|The last saved plan will be downloaded using 1 credit. Continue?`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
 
 function openingsLast(list) {
   const rank = (d) => (d.tool === "window" || d.tool === "door" ? 1 : 0);
@@ -2840,29 +2930,4 @@ function drawPhoto() {
   }, true);
 })();
 
-Object.assign(WORDS, Object.fromEntries(`📷 फोटो|📷 फोटो|📷 Photo
-📏 स्केल जुळवा|📏 स्केल मिलाएं|📏 Set scale
-फोटो काढून टाका|फोटो हटाएं|Remove photo
-फोटोतील माप माहीत असलेल्या रेषेच्या दोन टोकांवर टॅप करा.|ज्ञात माप वाली रेखा के दोनों सिरों पर टैप करें।|Tap both ends of a line whose length you know.
-आधी स्केल जुळवा, मग फोटोवर भिंती काढा.|पहले स्केल मिलाएं, फिर दीवारें खींचें।|Set the scale first, then draw walls over the photo.
-या रेषेचे खरे माप (फूट):|इस रेखा का असली माप (फुट):|Real length of this line (ft):
-स्केल जुळले. आता भिंती काढा आणि 🧊 3D दाबा.|स्केल मिल गया। दीवारें खींचें और 🧊 3D दबाएं।|Scale set. Draw walls and tap 🧊 3D.
-फोटो उघडता आला नाही.|फोटो नहीं खुला।|Could not open the photo.`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
-translateAll();
-
-Object.assign(WORDS, Object.fromEntries(`प्लॉटचा आराखडा तयार झाला. मापे फुटांत आहेत.|प्लॉट का नक्शा बन गया। माप फुट में हैं।|Plot created. Measurements are in feet.
-लॉगिन केलेले खाते:|लॉगिन खाता:|Signed in as:
-नकाशा उघडा|नक्शा खोलें|Open plan
-नवीन नकाशा|नया नक्शा|New plan
-डाउनलोड शिल्लक|डाउनलोड शेष|Downloads left
-डाउनलोड खरेदी करा|डाउनलोड खरीदें|Buy downloads
-नकाशा डाउनलोड करा|नक्शा डाउनलोड करें|Download plan
-प्लॉटची मापे|प्लॉट के माप|Plot measurements
-Easy House Planner – सोप्या पद्धतीने घराचा नकाशा|Easy House Planner – आसानी से घर का नक्शा|Easy House Planner – house plans made simple`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
-translateAll();
-Object.assign(WORDS, {
-  "OTP पाठवा": { hi: "OTP भेजें", en: "Send OTP" },
-  "OTP तपासा": { hi: "OTP जांचें", en: "Verify OTP" },
-  "सूचना: सध्या हे प्राथमिक रेखाटन आहे. अचूक बांधकाम मापांचा CAD नकाशा नाही.": { hi: "सूचना: यह प्रारंभिक रेखाचित्र है, निर्माण के लिए CAD नक्शा नहीं।", en: "Note: this is a preliminary sketch, not a CAD construction drawing." }
-});
 translateAll();
