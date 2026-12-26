@@ -1095,7 +1095,7 @@ async function buyCredits() {
     lastPaymentMeta = { refCode, displayAlias };
     const amt = (q.amount / 100).toFixed(2);
     const qrSrc = `${q.url}${q.url.includes("?") ? "&" : "?"}v=${Date.now()}`;
-    const upiUrl = `upi://pay?pa=${encodeURIComponent(realUpiId)}&pn=${encodeURIComponent("Easy House Planner")}&am=${amt}&cu=INR&tr=${encodeURIComponent(refCode)}&tn=${encodeURIComponent(refCode)}`;
+    const upiUrl = `upi://pay?pa=${encodeURIComponent(realUpiId)}&pn=${encodeURIComponent("Easy House Planner")}&am=${amt}&cu=INR`;
 
     box("pay-box").innerHTML = `
       <p>₹${amt} भरा (${q.credits} डाउनलोड). पैसे भरल्यावर १२ अंकी UTR / Ref No. टाका.</p>
