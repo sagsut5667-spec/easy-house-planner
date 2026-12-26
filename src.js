@@ -309,10 +309,12 @@ const COLORS = {
   door: "#ef6c00",
   window: "#1e88e5",
   room: "#8e24aa",
+  hall: "#00897b",
+  living: "#5e35b1",
   column: "#d32f2f",
   beam: "#2e7d32",
   footing: "#c49000",
-  foundation: "#757575",
+  foundation: "#616161",
   stairs: "#5d4037",
   bath: "#0288d1",
   toilet: "#455a64",
@@ -327,6 +329,8 @@ const COLORS = {
 };
 const EDIT_TOOLS = { move: "हलवा", erase: "पुसा", copy: "कॉपी", rotate: "फिरवा", offset: "ऑफसेट" };
 const EXTRA_TOOLS = [
+  ["hall", "हॉल"],
+  ["living", "लिव्हिंग रूम"],
   ["stairs", "जिना"],
   ["bath", "बाथरूम"],
   ["toilet", "टॉयलेट"],
@@ -349,17 +353,23 @@ let startPoint = null;
 let cornerLock = false;
 let hoverPt = null;
 
-// कोपऱ्यातील कंप्युटरसारखा माउस व कर्सर
+// कोपऱ्यातील गोल माउस व कर्सर
 let cursorPt = { x: 0, y: 0 };
+let cursorAnchor = { x: 0, y: 0 };
+let cursorDelta = { dx: 0, dy: 0, dist: 0 };
 let cursorStartPt = null;
 let cursorPadOn = true;
-let cursorStep = 0.25;
+let cursorEnabled = true;
+let inchSnapFt = 0.25; // 3" default; 0 = off
+let padSide = "right";
 
 const TOOL_SIZES = {
-  wall: { label: "भिंत जाडी", def: 2, opts: [[0.375, '4.5"'], [0.5, '6"'], [0.75, '9"']] },
+  wall: { label: "भिंत जाडी", def: 1, opts: [[0.375, '4.5"'], [0.5, '6"'], [0.75, '9"']] },
   door: { label: "दरवाजा", def: 1, opts: [[2.5, "2.5'"], [3, "3'"], [3.5, "3.5'"]] },
   window: { label: "खिडकी", def: 1, opts: [[3, "3'"], [4, "4'"], [5, "5'"]] },
   room: { label: "खोली", def: 0, opts: [[0, "आकारानुसार"]] },
+  hall: { label: "हॉल (फूट)", def: 0, opts: [[[12, 16], "12'x16'"], [[14, 20], "14'x20'"], [[16, 22], "16'x22'"]] },
+  living: { label: "लिव्हिंग (फूट)", def: 0, opts: [[[12, 14], "12'x14'"], [[15, 18], "15'x18'"]] },
   column: { label: "कॉलम (इंच)", def: 1, opts: [[[9, 9], "9x9"], [[9, 12], "9x12"], [[12, 12], "12x12"], [[12, 15], "12x15"]] },
   beam: { label: "बीम (इंच)", def: 0, opts: [[[9, 12], "9x12"], [[9, 15], "9x15"], [[9, 18], "9x18"]] },
   footing: { label: "फुटिंग (फूट)", def: 1, opts: [[[3, 3], "3x3"], [[4, 4], "4x4"], [[5, 5], "5x5"], [[6, 6], "6x6"]] },
@@ -379,14 +389,23 @@ const TOOL_SIZES = {
 
 const BLOCK_TOOLS = new Set(Object.keys(TOOL_SIZES).filter((k) => !["wall", "door", "window", "column", "footing", "foundation"].includes(k)));
 
-const snap = (v) => Math.round(v / SNAP) * SNAP;
+const snap = (v, step = inchSnapFt) => (step > 0 ? Math.round(v / step) * step : Math.round(v * 12) / 12);
 const toPx = (x, y) => ({ x: ORIGIN.x + x * pxPerFt, y: ORIGIN.y + y * pxPerFt });
 
 function fmt(ft) {
-  const t = Math.round(ft * 4) * 3;
-  const f = Math.floor(t / 12);
-  const i = t % 12;
+  const totalIn = Math.round(ft * 12);
+  const f = Math.floor(totalIn / 12);
+  const i = totalIn % 12;
   return i ? `${f}'${i}"` : `${f}'`;
+}
+
+function fmtExact(ft) {
+  const totalIn = Math.round(ft * 12);
+  const sign = totalIn < 0 ? "-" : "";
+  const absIn = Math.abs(totalIn);
+  const f = Math.floor(absIn / 12);
+  const i = absIn % 12;
+  return `${sign}${f}'${i}" (${sign}${absIn}")`;
 }
 
 function currentSize() {
@@ -470,8 +489,50 @@ function buildItem(a, raw) {
     return { tool, x1: a.x, y1: a.y, x2: a.x, y2: a.y, size, ang };
   }
   const b = endPoint(a, raw, tool, size);
-  if (Math.hypot(b.x - a.x, b.y - a.y) < SNAP) return null;
+  if (Math.hypot(b.x - a.x, b.y - a.y) < 0.08) return null;
   return { tool, x1: a.x, y1: a.y, x2: b.x, y2: b.y, size };
+}
+
+function buildManualItemFromInputs() {
+  const tool = currentTool;
+  const x = snap(Number($("man-x")?.value ?? cursorPt.x) || 0);
+  const y = snap(Number($("man-y")?.value ?? cursorPt.y) || 0);
+  const len = Math.max(0.25, Number($("man-len")?.value) || 10);
+  const wid = Math.max(0.25, Number($("man-wid")?.value) || 8);
+  const ang = ((Number($("man-ang")?.value) || 0) * Math.PI) / 180;
+  const thickIn = Number($("man-thick")?.value) || 6;
+
+  if (BLOCK_TOOLS.has(tool) && tool !== "room") {
+    return { tool, x1: x, y1: y, x2: x + len, y2: y + wid, w: len, h: wid, size: [len, wid], ang };
+  }
+  if (tool === "room") {
+    return { tool, x1: x, y1: y, x2: x + len, y2: y + wid, size: 0, ang };
+  }
+  if (tool === "column") {
+    return { tool, x1: x, y1: y, x2: x, y2: y, size: [thickIn, Number($("man-col2")?.value) || thickIn], ang };
+  }
+  if (tool === "footing") {
+    return { tool, x1: x, y1: y, x2: x, y2: y, size: [len, wid], ang };
+  }
+  if (tool === "beam") {
+    return {
+      tool,
+      x1: x,
+      y1: y,
+      x2: x + len * Math.cos(ang),
+      y2: y + len * Math.sin(ang),
+      size: [thickIn, Number($("man-col2")?.value) || 12]
+    };
+  }
+  const sz = tool === "wall" || tool === "foundation" ? thickIn / 12 : len;
+  return {
+    tool,
+    x1: x,
+    y1: y,
+    x2: x + len * Math.cos(ang),
+    y2: y + len * Math.sin(ang),
+    size: sz
+  };
 }
 
 function startDrawing(event) {
@@ -580,7 +641,9 @@ function editedItem(end) {
     const nx = -(d.y2 - d.y1) / len;
     const ny = (d.x2 - d.x1) / len;
     const side = dx * nx + dy * ny;
-    const dist = Number($("exact-length")?.value) || Math.abs(side);
+    const typedFt = Number($("exact-length")?.value) || 0;
+    const thickIn = Number($("man-thick")?.value) || 0;
+    const dist = typedFt || (thickIn ? thickIn / 12 : Math.abs(side));
     if (!side || !dist) return null;
     return shift(nx * dist * Math.sign(side), ny * dist * Math.sign(side));
   }
@@ -655,8 +718,8 @@ function drawItem(it, preview) {
       ctx.stroke();
     }
     const labelMap = {
-      stairs: "जिना", bath: "बाथरूम", toilet: "टॉयलेट", kitchen: "किचन",
-      pooja: "देवघर", parking: "पार्किंग", garden: "गार्डन", pool: "पूल",
+      hall: "हॉल", living: "लिव्हिंग रूम", stairs: "जिना", bath: "बाथरूम", toilet: "टॉयलेट",
+      kitchen: "किचन", pooja: "देवघर", parking: "पार्किंग", garden: "गार्डन", pool: "पूल",
       balcony: "बाल्कनी", tank: "टाकी", septic: "सेप्टिक"
     };
     ctx.fillStyle = "#1b2622";
@@ -898,6 +961,17 @@ function drawCursorOverlay() {
   if (!ctx || !canvas) return;
   const p = toPx(cursorPt.x, cursorPt.y);
 
+  if (cursorDelta.dist > 0.01) {
+    const a = toPx(cursorAnchor.x, cursorAnchor.y);
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "#0d47a1";
+    ctx.lineWidth = 1.5;
+    lineBetween(a, p);
+    label((a.x + p.x) / 2, (a.y + p.y) / 2 - 10, `Δ ${fmtExact(cursorDelta.dist)}`);
+    ctx.restore();
+  }
+
   if (cursorStartPt) {
     const s = toPx(cursorStartPt.x, cursorStartPt.y);
     ctx.save();
@@ -913,7 +987,7 @@ function drawCursorOverlay() {
   }
 
   ctx.save();
-  ctx.strokeStyle = "#d32f2f";
+  ctx.strokeStyle = cursorEnabled ? (COLORS[currentTool] || "#d32f2f") : "#64748b";
   ctx.lineWidth = 1.8;
   lineBetween({ x: p.x - 16, y: p.y }, { x: p.x + 16, y: p.y });
   lineBetween({ x: p.x, y: p.y - 16 }, { x: p.x, y: p.y + 16 });
@@ -921,7 +995,7 @@ function drawCursorOverlay() {
   ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
   ctx.stroke();
 
-  label(p.x + 44, p.y - 14, `⊕ (${fmt(cursorPt.x)}, ${fmt(cursorPt.y)})`);
+  label(p.x + 54, p.y - 14, `⊕ (${fmt(cursorPt.x)}, ${fmt(cursorPt.y)})`);
   ctx.restore();
 }
 
@@ -1000,68 +1074,94 @@ function placeAtCursor() {
   commitItem(item);
 }
 
+function setupManualDimsBar() {
+  const holder = document.querySelector(".canvas-container");
+  if (!holder || $("manual-dims-bar")) return;
+
+  const bar = document.createElement("div");
+  bar.id = "manual-dims-bar";
+  bar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0;padding:6px;background:#f4f8f6;border:1px solid #cbd5e1;border-radius:8px;font-size:12px";
+  bar.innerHTML = `
+    <label>X <input id="man-x" type="number" step="0.25" value="0" style="width:64px"></label>
+    <label>Y <input id="man-y" type="number" step="0.25" value="0" style="width:64px"></label>
+    <label>लांबी <input id="man-len" type="number" step="0.25" value="10" style="width:68px"></label>
+    <label>रुंदी <input id="man-wid" type="number" step="0.25" value="8" style="width:68px"></label>
+    <label>कोन° <input id="man-ang" type="number" step="1" value="0" style="width:60px"></label>
+    <label>जाडी" <input id="man-thick" type="number" step="0.5" value="6" style="width:58px"></label>
+    <label>B" <input id="man-col2" type="number" step="0.5" value="12" style="width:58px"></label>
+    <button type="button" id="man-place" style="background:#146c50;color:#fff;font-weight:700">मापावर ठेवा</button>
+  `;
+  holder.before(bar);
+
+  $("man-place").onclick = () => {
+    if (!currentUser) return showMessage("आधी लॉगिन करा.", true);
+    const item = buildManualItemFromInputs();
+    if (!item) return;
+    commitItem(item);
+  };
+}
+
 function setupCornerMousePad() {
   const holder = document.querySelector(".canvas-container");
-  if (!holder || $("mouse-pad-widget")) return;
+  if (!holder) return;
+  $("mouse-pad-widget")?.remove();
 
   const wrap = document.createElement("div");
   wrap.id = "mouse-pad-widget";
   wrap.style.cssText = [
     "position:fixed",
-    "right:10px",
-    "bottom:10px",
+    padSide === "left" ? "left:12px" : "right:12px",
+    "bottom:12px",
     "z-index:999",
     "background:rgba(255,255,255,0.96)",
     "border:1.5px solid #146c50",
-    "border-radius:12px",
+    "border-radius:14px",
     "padding:8px",
     "box-shadow:0 6px 18px rgba(0,0,0,0.18)",
     "display:flex",
     "flex-direction:column",
+    "align-items:center",
     "gap:6px",
     "user-select:none",
-    "touch-action:none"
+    "touch-action:none",
+    "max-width:170px"
   ].join(";");
 
   wrap.innerHTML = `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;font-weight:700;color:#146c50">
-      <span id="cursor-coords">⊕ 0' × 0'</span>
-      <button type="button" id="pad-toggle" style="padding:2px 6px;font-size:11px">−</button>
-    </div>
-    <div id="pad-body" style="display:flex;flex-direction:column;gap:6px">
-      <div id="trackpad" style="width:136px;height:86px;background:#eef6f2;border:1px dashed #146c50;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#2b463c">
-        🖱️ बोट फिरवा (कर्सर)
+    <div style="display:flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#146c50;width:100%;justify-content:space-between">
+      <span id="cursor-coords">⊕ 0', 0'</span>
+      <div style="display:flex;gap:3px">
+        <button type="button" id="pad-side" style="padding:2px 5px;font-size:10px">↔</button>
+        <button type="button" id="pad-toggle" style="padding:2px 6px;font-size:10px">−</button>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;font-size:12px">
-        <button type="button" id="pad-step">3"</button>
-        <button type="button" id="pad-up">↑</button>
-        <button type="button" id="pad-cancel">✕</button>
-        <button type="button" id="pad-left">←</button>
+    </div>
+    <div id="pad-delta" style="font-size:10px;color:#0d47a1;font-weight:700;text-align:center">Δ 0'0" (0")</div>
+    <div id="pad-body" style="display:flex;flex-direction:column;align-items:center;gap:6px">
+      <div style="display:flex;gap:4px">
+        <button type="button" id="pad-lock" style="padding:2px 8px;font-size:10px;background:#146c50;color:#fff;border-radius:6px">कर्सर: चालू</button>
+        <button type="button" id="pad-inch" style="padding:2px 7px;font-size:10px;background:#0d47a1;color:#fff;border-radius:6px">Inch: 3"</button>
+      </div>
+      <div id="trackpad" style="width:124px;height:124px;border-radius:50%;background:radial-gradient(circle,#eef6f2 0%,#d7ece3 100%);border:2px solid #146c50;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#1b3a30;text-align:center">
+        🖱️ गोल माउस<br>बोट फिरवा
+      </div>
+      <div style="display:flex;gap:4px;font-size:11px">
+        <button type="button" id="pad-reset-delta">0-Δ</button>
         <button type="button" id="pad-place" style="background:#146c50;color:#fff;font-weight:700">ठेवा</button>
-        <button type="button" id="pad-right">→</button>
-        <div></div>
-        <button type="button" id="pad-down">↓</button>
-        <div></div>
+        <button type="button" id="pad-cancel">✕</button>
       </div>
     </div>
   `;
-
   document.body.appendChild(wrap);
 
-  const updateCoords = () => {
-    const el = $("cursor-coords");
-    if (el) el.textContent = `⊕ ${fmt(cursorPt.x)}, ${fmt(cursorPt.y)}`;
+  const syncInputs = () => {
+    if ($("cursor-coords")) $("cursor-coords").textContent = `⊕ ${fmt(cursorPt.x)}, ${fmt(cursorPt.y)}`;
+    if ($("pad-delta")) {
+      $("pad-delta").textContent = `Δ ${fmtExact(cursorDelta.dist)} | X:${fmtExact(cursorDelta.dx)} Y:${fmtExact(cursorDelta.dy)}`;
+    }
+    if ($("man-x")) $("man-x").value = cursorPt.x;
+    if ($("man-y")) $("man-y").value = cursorPt.y;
     if ($("pin-x")) $("pin-x").value = cursorPt.x;
     if ($("pin-y")) $("pin-y").value = cursorPt.y;
-  };
-
-  const nudge = (dx, dy) => {
-    cursorPt = {
-      x: Math.max(0, snap(cursorPt.x + dx)),
-      y: Math.max(0, snap(cursorPt.y + dy))
-    };
-    updateCoords();
-    redraw();
   };
 
   const pad = $("trackpad");
@@ -1069,21 +1169,29 @@ function setupCornerMousePad() {
   let last = null;
 
   pad.addEventListener("pointerdown", (e) => {
+    if (!cursorEnabled) return;
     dragging = true;
+    cursorAnchor = { ...cursorPt };
+    cursorDelta = { dx: 0, dy: 0, dist: 0 };
     last = { x: e.clientX, y: e.clientY };
     pad.setPointerCapture(e.pointerId);
+    syncInputs();
+    redraw();
   });
 
   pad.addEventListener("pointermove", (e) => {
-    if (!dragging || !last) return;
-    const dx = (e.clientX - last.x) / (pxPerFt * 0.7);
-    const dy = (e.clientY - last.y) / (pxPerFt * 0.7);
+    if (!cursorEnabled || !dragging || !last) return;
+    const dx = (e.clientX - last.x) / (pxPerFt * 0.65);
+    const dy = (e.clientY - last.y) / (pxPerFt * 0.65);
     last = { x: e.clientX, y: e.clientY };
     cursorPt = {
       x: Math.max(0, snap(cursorPt.x + dx)),
       y: Math.max(0, snap(cursorPt.y + dy))
     };
-    updateCoords();
+    const ddx = cursorPt.x - cursorAnchor.x;
+    const ddy = cursorPt.y - cursorAnchor.y;
+    cursorDelta = { dx: ddx, dy: ddy, dist: Math.hypot(ddx, ddy) };
+    syncInputs();
     redraw();
   });
 
@@ -1091,17 +1199,46 @@ function setupCornerMousePad() {
   pad.addEventListener("pointerup", stopPad);
   pad.addEventListener("pointercancel", stopPad);
 
-  $("pad-up").onclick = () => nudge(0, -cursorStep);
-  $("pad-down").onclick = () => nudge(0, cursorStep);
-  $("pad-left").onclick = () => nudge(-cursorStep, 0);
-  $("pad-right").onclick = () => nudge(cursorStep, 0);
-
-  $("pad-step").onclick = () => {
-    cursorStep = cursorStep === 0.25 ? 1 : cursorStep === 1 ? 5 : 0.25;
-    $("pad-step").textContent = cursorStep === 0.25 ? '3"' : `${cursorStep}'`;
+  $("pad-lock").onclick = () => {
+    cursorEnabled = !cursorEnabled;
+    $("pad-lock").textContent = cursorEnabled ? "कर्सर: चालू" : "कर्सर: बंद";
+    $("pad-lock").style.background = cursorEnabled ? "#146c50" : "#64748b";
+    pad.style.opacity = cursorEnabled ? "1" : "0.55";
+    redraw();
   };
 
-  $("pad-place").onclick = placeAtCursor;
+  $("pad-inch").onclick = () => {
+    const modes = [
+      [1 / 12, '1"'],
+      [0.25, '3"'],
+      [0.5, '6"'],
+      [1, "1'"],
+      [0, "Off"]
+    ];
+    const idx = modes.findIndex(([v]) => Math.abs(v - inchSnapFt) < 0.001);
+    const next = modes[(idx + 1) % modes.length];
+    inchSnapFt = next[0];
+    $("pad-inch").textContent = `Inch: ${next[1]}`;
+    showMessage(`Inch स्नॅप: ${next[1]}`);
+  };
+
+  $("pad-reset-delta").onclick = () => {
+    cursorAnchor = { ...cursorPt };
+    cursorDelta = { dx: 0, dy: 0, dist: 0 };
+    syncInputs();
+    redraw();
+  };
+
+  $("pad-side").onclick = () => {
+    padSide = padSide === "right" ? "left" : "right";
+    setupCornerMousePad();
+  };
+
+  $("pad-place").onclick = () => {
+    if (!cursorEnabled) return showMessage("कर्सर बंद आहे; आधी 'कर्सर: चालू' करा.", true);
+    placeAtCursor();
+  };
+
   $("pad-cancel").onclick = () => {
     cursorStartPt = null;
     redraw();
@@ -1114,18 +1251,7 @@ function setupCornerMousePad() {
     $("pad-toggle").textContent = cursorPadOn ? "−" : "+";
   };
 
-  canvas?.addEventListener("pointerdown", (e) => {
-    if (EDIT_TOOLS[currentTool]) return;
-    const r = canvas.getBoundingClientRect();
-    cursorPt = {
-      x: Math.max(0, snap((e.clientX - r.left - ORIGIN.x) / pxPerFt)),
-      y: Math.max(0, snap((e.clientY - r.top - ORIGIN.y) / pxPerFt))
-    };
-    updateCoords();
-    redraw();
-  });
-
-  updateCoords();
+  syncInputs();
 }
 
 function fillSizes() {
@@ -1143,6 +1269,7 @@ function chooseTool(tool) {
   document.querySelectorAll(".tool-button").forEach((b) => b.classList.remove("active"));
   $(`draw-${tool}`)?.classList.add("active");
   fillSizes();
+  redraw();
 }
 
 function undoDrawing() {
@@ -1199,7 +1326,7 @@ function injectDrawingTools() {
   const bar = document.createElement("div");
   bar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin:8px 0";
   bar.innerHTML = `<select id="size-select"></select>
-    <input id="exact-length" type="number" min="0" step="0.25" inputmode="decimal" placeholder="अचूक लांबी (फूट)">
+    <input id="exact-length" type="number" min="0" step="0.25" inputmode="decimal" placeholder="अचूक लांबी / ऑफसेट (फूट)">
     <button type="button" id="ortho-btn">कोन: ऑटो</button>
     <input id="angle-input" type="number" step="1" inputmode="numeric" placeholder="कोन (अंश)">
     <button type="button" id="zoom-out">−</button><button type="button" id="zoom-in">＋</button>`;
@@ -1254,7 +1381,11 @@ function injectDrawingTools() {
   });
   Object.keys(COLORS).forEach((t) => {
     const b = $(`draw-${t}`);
-    if (b) b.style.borderBottom = `5px solid ${COLORS[t]}`;
+    if (b) {
+      b.style.borderLeft = `6px solid ${COLORS[t]}`;
+      b.style.borderBottom = `4px solid ${COLORS[t]}`;
+      b.style.background = `${COLORS[t]}18`;
+    }
   });
   const summary = document.createElement("p");
   summary.id = "plan-summary";
@@ -1267,6 +1398,7 @@ function injectDrawingTools() {
   $("zoom-out").onclick = () => { pxPerFt = Math.max(5, pxPerFt / 1.25); redraw(); };
   fillSizes();
   updateSummary();
+  setupManualDimsBar();
   setupCornerMousePad();
 }
 
@@ -1974,6 +2106,8 @@ const WORDS = Object.fromEntries(`भिंत|दीवार|Wall
 दरवाजा|दरवाजा|Door
 खिडकी|खिड़की|Window
 खोली|कमरा|Room
+हॉल|हॉल|Hall
+लिव्हिंग रूम|लिविंग रूम|Living room
 कॉलम|कॉलम|Column
 बीम|बीम|Beam
 फुटिंग|फुटिंग|Footing
@@ -1994,81 +2128,22 @@ const WORDS = Object.fromEntries(`भिंत|दीवार|Wall
 कॉपी|कॉपी|Copy
 फिरवा|घुमाएं|Rotate
 ऑफसेट|ऑफसेट|Offset
-भिंत जाडी|दीवार मोटाई|Wall thickness
-कॉलम (इंच)|कॉलम (इंच)|Column (in)
-बीम (इंच)|बीम (इंच)|Beam (in)
-फुटिंग (फूट)|फुटिंग (फूट)|Footing (ft)
-फाउंडेशन रुंदी|नींव चौड़ाई|Foundation width
-अचूक लांबी (फूट)|सही लंबाई (फुट)|Exact length (ft)
-कोन (अंश)|कोण (डिग्री)|Angle (deg)
-कोन: ऑटो|कोण: ऑटो|Angle: Auto
-कोन: मॅन्युअल|कोण: मैनुअल|Angle: Manual
-⛶ पूर्ण स्क्रीन|⛶ फुल स्क्रीन|⛶ Full screen
-✕ बंद करा|✕ बंद करें|✕ Close
-⟳ उभा / आडवा|⟳ खड़ा / आड़ा|⟳ Rotate screen
-📏 साईज|📏 साइज|📏 Size
-📐 प्लॉट|📐 प्लॉट|📐 Plot
-👤 प्रोफाइल|👤 प्रोफाइल|👤 Profile
-🧮 अंदाज|🧮 अनुमान|🧮 Estimate
-⚙️ खाते|⚙️ खाता|⚙️ Account
-📋 यादी|📋 सूची|📋 List
-💬 मदत|💬 मदद|💬 Help
-माझे व्यावसायिक प्रोफाइल|मेरी प्रोफाइल|My work profile
-नाव / दुकानाचे नाव|नाम / दुकान का नाम|Name / shop name
-गाव / शहर|गांव / शहर|Village / city
-१० अंकी मोबाईल|10 अंकों का मोबाइल|10-digit mobile
-कामाची माहिती|काम की जानकारी|About your work
-माझे नाव, गाव, माहिती व मोबाईल इतर लॉगिन युजर्सना दाखवा|मेरी जानकारी और मोबाइल अन्य यूज़र्स को दिखाएं|Show my details and mobile to other users
-प्रोफाइल जतन करा|प्रोफाइल सेव करें|Save profile
-प्रोफाइल जतन झाले.|प्रोफाइल सेव हो गई।|Profile saved.
-WhatsApp वर कोड पाठवा|WhatsApp पर कोड भेजें|Send code on WhatsApp
-⏳ प्रतीक्षेत|⏳ प्रतीक्षा में|⏳ Pending
-✖ नाकारले|✖ अस्वीकृत|✖ Rejected
-शोधा|खोजें|Search
-कोणी सापडले नाही.|कोई नहीं मिला।|No one found.
-साहित्य आणि खर्च अंदाज|सामग्री और खर्च अनुमान|Material and cost estimate
-भिंतीची उंची (फूट)|दीवार की ऊंचाई (फुट)|Wall height (ft)
-कॉलमची उंची (फूट)|कॉलम की ऊंचाई (फुट)|Column height (ft)
-वीट (प्रति नग) ₹|ईंट (प्रति नग) ₹|Brick (each) ₹
-सिमेंट (प्रति गोणी) ₹|सीमेंट (प्रति बोरी) ₹|Cement (per bag) ₹
-वाळू (प्रति घनफूट) ₹|रेत (प्रति घनफूट) ₹|Sand (per ft³) ₹
-खडी (प्रति घनफूट) ₹|गिट्टी (प्रति घनफूट) ₹|Aggregate (per ft³) ₹
-स्टील (प्रति kg) ₹|स्टील (प्रति kg) ₹|Steel (per kg) ₹
-मजुरी (एकूण) ₹|मजदूरी (कुल) ₹|Labour (total) ₹
-सेवा व फिनिशिंग (एकूण) ₹|सेवा व फिनिशिंग (कुल) ₹|Services and finishing (total) ₹
-अंदाज काढा|अनुमान निकालें|Calculate
-विटा|ईंटें|Bricks
-सिमेंट|सीमेंट|Cement
-गोणी|बोरी|bags
-वाळू|रेत|Sand
-खडी|गिट्टी|Aggregate
-स्टील|स्टील|Steel
-एकूण खर्च|कुल खर्च|Total cost
-ढोबळ अंदाज. स्लॅब, जिना, PCC धरलेले नाहीत.|मोटा अनुमान। स्लैब, सीढ़ी, PCC शामिल नहीं।|Rough estimate. Slab, stairs and PCC not included.
-कामांची यादी|काम की सूची|Work checklist
-पाया|नींव|Foundation work
-ढाचा|ढांचा|Structure
-भिंती|दीवारें|Walls
-सेवा|सेवाएं|Services
-फिनिशिंग|फिनिशिंग|Finishing
-खोदकाम|खुदाई|Excavation
-प्लिंथ बीम|प्लिंथ बीम|Plinth beam
-स्लॅब|स्लॅब|Slab
-लिंटल|लिंटल|Lintel
-छज्जा|छज्जा|Chajja
-वीट/ब्लॉक काम|ईंट/ब्लॉक काम|Brick/block work
-प्लास्टर|प्लास्टर|Plaster
-वॉटरप्रूफिंग|वॉटरप्रूफिंग|Waterproofing
-प्लंबिंग|प्लंबिंग|Plumbing
-इलेक्ट्रिकल|इलेक्ट्रिकल|Electrical
-ड्रेनेज|ड्रेनेज|Drainage
-सेप्टिक टँक|सेप्टिक टैंक|Septic tank
-पाण्याची टाकी|पानी की टंकी|Water tank
-फरशी|फर्श|Flooring
-दरवाजे-खिडक्या|दरवाजे-खिड़कियां|Doors and windows
-रंगकाम|पेंटिंग|Painting
-ग्रिल|ग्रिल|Grill
-कर्ण: समोरचा डावा ते मागचा उजवा कोपरा (फूट)|विकर्ण: सामने बायां से पीछे दायां कोना (फुट)|Diagonal: front-left to back-right (ft)`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; }));
+🏠 ऑटो|🏠 ऑटो|🏠 Auto
+ऑटो नकाशा|ऑटो नक्शा|Auto plan
+दुकान|दुकान|Shop
+मोकळी जागा (फूट)|खाली जगह (फुट)|Setback (ft)
+रस्त्याची दिशा (वास्तू)|सड़क की दिशा (वास्तु)|Road direction (Vastu)
+उत्तर|उत्तर|North
+पूर्व|पूर्व|East
+दक्षिण|दक्षिण|South
+पश्चिम|पश्चिम|West
+वास्तू नको|वास्तु नहीं|No Vastu
+पर्याय 1|विकल्प 1|Option 1
+पर्याय 2|विकल्प 2|Option 2
+पर्याय 3|विकल्प 3|Option 3
+आधी प्लॉट तयार करा.|पहले प्लॉट बनाएं।|Create the plot first.
+या प्लॉटमध्ये सर्व खोल्या बसत नाहीत. पर्याय कमी करा.|इस प्लॉट में सभी कमरे नहीं आते। विकल्प घटाएं।|Rooms do not fit this plot. Choose fewer.
+सध्याचे रेखाटन बदलायचे? (Undo ने परत मिळेल)|मौजूदा नक्शा बदलें? (Undo से वापस)|Replace current drawing? (Undo restores it)`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; }));
 
 function tr(text) {
   const lang = $("language-select")?.value || "mr";
@@ -2117,8 +2192,8 @@ function renderSizeList() {
     count[key].len += Math.hypot(d.x2 - d.x1, d.y2 - d.y1);
   });
   const names = {
-    wall: "भिंत", door: "दरवाजा", window: "खिडकी", room: "खोली", column: "कॉलम",
-    beam: "बीम", footing: "फुटिंग", foundation: "फाउंडेशन", stairs: "जिना",
+    wall: "भिंत", door: "दरवाजा", window: "खिडकी", room: "खोली", hall: "हॉल", living: "लिव्हिंग रूम",
+    column: "कॉलम", beam: "बीम", footing: "फुटिंग", foundation: "फाउंडेशन", stairs: "जिना",
     bath: "बाथरूम", toilet: "टॉयलेट", kitchen: "किचन", pooja: "देवघर",
     parking: "पार्किंग", garden: "गार्डन", pool: "पूल", balcony: "बाल्कनी",
     tank: "टाकी", septic: "सेप्टिक"
@@ -2129,7 +2204,8 @@ function renderSizeList() {
     const line = document.createElement("p");
     const amount = ["wall", "beam", "foundation"].includes(tool) ? fmt(v.len) : `× ${v.n}`;
     line.textContent = `${tr(names[tool] || tool)}${size} ${amount}`;
-    line.style.borderLeft = `4px solid ${COLORS[tool] || "#555"}`;
+    line.style.borderLeft = `5px solid ${COLORS[tool] || "#555"}`;
+    line.style.background = `${COLORS[tool] || "#555"}14`;
     el.appendChild(line);
   });
 }
@@ -2224,29 +2300,6 @@ supabase.auth.onAuthStateChange(() => setTimeout(loadPendingProfiles, 0));
 })();
 
 // ===== ऑटो नकाशा =====
-Object.assign(WORDS, Object.fromEntries(`🏠 ऑटो|🏠 ऑटो|🏠 Auto
-ऑटो नकाशा|ऑटो नक्शा|Auto plan
-दुकान|दुकान|Shop
-पार्किंग|पार्किंग|Parking
-देवघर|पूजा घर|Pooja room
-हॉल|हॉल|Hall
-किचन|रसोई|Kitchen
-बाथ-WC|बाथ-WC|Bath-WC
-बेडरूम|बेडरूम|Bedroom
-मोकळी जागा (फूट)|खाली जगह (फुट)|Setback (ft)
-रस्त्याची दिशा (वास्तू)|सड़क की दिशा (वास्तु)|Road direction (Vastu)
-उत्तर|उत्तर|North
-पूर्व|पूर्व|East
-दक्षिण|दक्षिण|South
-पश्चिम|पश्चिम|West
-वास्तू नको|वास्तु नहीं|No Vastu
-पर्याय 1|विकल्प 1|Option 1
-पर्याय 2|विकल्प 2|Option 2
-पर्याय 3|विकल्प 3|Option 3
-आधी प्लॉट तयार करा.|पहले प्लॉट बनाएं।|Create the plot first.
-या प्लॉटमध्ये सर्व खोल्या बसत नाहीत. पर्याय कमी करा.|इस प्लॉट में सभी कमरे नहीं आते। विकल्प घटाएं।|Rooms do not fit this plot. Choose fewer.
-सध्याचे रेखाटन बदलायचे? (Undo ने परत मिळेल)|मौजूदा नक्शा बदलें? (Undo से वापस)|Replace current drawing? (Undo restores it)`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
-
 function planBox() {
   const e = drawings.filter((d) => d.tool === "plot");
   if (e.length !== 4) return null;
@@ -2500,17 +2553,7 @@ document.addEventListener("click", (e) => {
   holder.addEventListener("pointercancel", lift, true);
 })();
 
-// ===== 3D नकाशा =====
-Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|Floors
-तळमजला|भूतल|Ground floor
-मागे गार्डन|पीछे बगीचा|Back garden
-स्विमिंग पूल|स्विमिंग पूल|Swimming pool
-गार्डन|बगीचा|Garden
-🧊 3D|🧊 3D|🧊 3D
-✕ 3D बंद करा|✕ 3D बंद करें|✕ Close 3D
-सर्व मजले|सभी मंज़िलें|All floors
-नावे|नाम|Labels`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
-
+// ===== 3D नकाशा (कॉलम, बीम, किचन, हॉल/लिव्हिंग स्पष्ट) =====
 (function setup3D() {
   const nav = $("app-nav");
   if (!nav) return;
@@ -2558,13 +2601,15 @@ Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|F
 
   const LAYER_META = {
     all: { name: "सर्व", note: "संपूर्ण नकाशा व स्ट्रक्चर." },
-    wall: { name: "भिंत", note: "बाहेरील भिंती साधारण 9\" आणि आतील पार्टीशन 4.5\" किंवा 6\" असतात." },
-    column: { name: "कॉलम", note: "इमारतीचा उभा भार फुटिंगकडे नेणारा मुख्य RCC खांब (उदा. 9\"×12\")." },
-    beam: { name: "बीम", note: "कॉलम्सना जोडणारा आणि स्लॅबचा भार उचलणारा आडवा RCC भाग." },
-    footing: { name: "फुटिंग", note: "कॉलमच्या खालील रुंद काँक्रीट तळ; जमिनीवर भार पसरवतो." },
-    foundation: { name: "फाउंडेशन", note: "भिंतीखालील किंवा प्लिंथ पातळीवरील पाया." },
-    door: { name: "दरवाजा", note: "साधारण उंची 7' असते (बेडरूम/हॉल 3'-3.5', बाथ-WC 2.5')." },
-    window: { name: "खिडकी", note: "साधारण सिल लेव्हल 3' वरून 4' उंचीपर्यंत असते." }
+    wall: { name: "भिंत", note: "बाहेरील भिंती 9\" आणि आतील पार्टीशन 4.5\" किंवा 6\"." },
+    column: { name: "कॉलम", note: "उभा RCC खांब (उदा. 9\"×12\")." },
+    beam: { name: "बीम", note: "कॉलम्सना जोडणारा आडवा RCC भाग." },
+    footing: { name: "फुटिंग", note: "कॉलमखालील काँक्रीट तळ." },
+    foundation: { name: "फाउंडेशन", note: "भिंतीखालील पाया." },
+    kitchen: { name: "किचन", note: "स्वयंपाकघर झोन." },
+    hall: { name: "हॉल/लिव्हिंग", note: "हॉल आणि लिव्हिंग रूम झोन." },
+    door: { name: "दरवाजा", note: "दरवाजा उंची साधारण 7'." },
+    window: { name: "खिडकी", note: "सिल लेव्हल 3' वरून 4' उंची." }
   };
 
   function updateInfo() {
@@ -2573,20 +2618,15 @@ Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|F
       return;
     }
     const meta = LAYER_META[activeLayer];
-    const items = drawings.filter((d) => d.tool === activeLayer && (activeFloor === -1 || onFloor(d, activeFloor)));
+    const matchTool = (d) => activeLayer === "hall" ? ["hall", "living"].includes(d.tool) : d.tool === activeLayer;
+    const items = drawings.filter((d) => matchTool(d) && (activeFloor === -1 || onFloor(d, activeFloor)));
     const count = items.length;
     const totalLen = items.reduce((s, d) => s + Math.hypot(d.x2 - d.x1, d.y2 - d.y1), 0);
-    const sizeText = items[0]
-      ? Array.isArray(items[0].size)
-        ? `${items[0].size[0]}×${items[0].size[1]}`
-        : fmt(items[0].size || 0)
-      : "—";
     const floorText = activeFloor === -1 ? "सर्व मजले" : ["तळमजला", "पहिला मजला", "दुसरा मजला", "तिसरा मजला"][activeFloor];
-
     infoBox.style.display = "block";
     infoBox.innerHTML = `<strong>${meta.name}</strong> (${floorText}) — नग: <b>${count}</b>` +
       (["wall", "beam", "foundation", "door", "window"].includes(activeLayer) ? ` | एकूण लांबी: <b>${fmt(totalLen)}</b>` : "") +
-      ` | मुख्य साईज: <b>${sizeText}</b><br><span style="color:#4a5e56;">${meta.note}</span>`;
+      `<br><span style="color:#4a5e56;">${meta.note}</span>`;
   }
 
   function buildBars() {
@@ -2597,10 +2637,7 @@ Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|F
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = label;
-      if (activeFloor === idx) {
-        b.style.background = "#146c50";
-        b.style.color = "#fff";
-      }
+      if (activeFloor === idx) { b.style.background = "#146c50"; b.style.color = "#fff"; }
       b.onclick = () => { activeFloor = idx; buildBars(); updateInfo(); render(); };
       floorsBar.appendChild(b);
     };
@@ -2616,10 +2653,7 @@ Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|F
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = meta.name;
-      if (activeLayer === key) {
-        b.style.background = "#146c50";
-        b.style.color = "#fff";
-      }
+      if (activeLayer === key) { b.style.background = "#146c50"; b.style.color = "#fff"; }
       b.onclick = () => { activeLayer = key; buildBars(); updateInfo(); render(); };
       layersBar.appendChild(b);
     });
@@ -2679,7 +2713,14 @@ Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|F
 
     const colorFor = (tool, normal, highlight) => {
       if (activeLayer === "all") return normal;
-      return activeLayer === tool ? highlight : "rgba(180,190,185,0.22)";
+      const match = activeLayer === "hall" ? ["hall", "living"].includes(tool) : tool === activeLayer;
+      return match ? highlight : "rgba(180,190,185,0.22)";
+    };
+
+    const blockNames = {
+      hall: "हॉल", living: "लिव्हिंग रूम", kitchen: "किचन", bath: "बाथरूम",
+      toilet: "टॉयलेट", pooja: "देवघर", stairs: "जिना", parking: "पार्किंग",
+      balcony: "बाल्कनी", tank: "टाकी", septic: "सेप्टिक"
     };
 
     for (let f = startF; f <= endF; f++) {
@@ -2689,19 +2730,11 @@ Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|F
           const w = d.w ?? Math.abs(d.x2 - d.x1);
           const h = d.h ?? Math.abs(d.y2 - d.y1);
           ground.push({ color: (COLORS[d.tool] || "#999") + "88", p: [[d.x1, d.y1, z + 0.1], [d.x1 + w, d.y1, z + 0.1], [d.x1 + w, d.y1 + h, z + 0.1], [d.x1, d.y1 + h, z + 0.1]] });
-          if (labelsOn) roomLabels.push({ x: d.x1 + w / 2, y: d.y1 + h / 2, z: z + 0.6, name: tr(d.tool), dim: `${fmt(w)}×${fmt(h)}` });
+          if (labelsOn) roomLabels.push({ x: d.x1 + w / 2, y: d.y1 + h / 2, z: z + 0.6, name: tr(blockNames[d.tool] || d.tool), dim: `${fmt(w)}×${fmt(h)}` });
         }
-        if (d.tool === "label") {
-          roomLabels.push({ x: d.x1, y: d.y1, z: z + 0.5, name: tr(d.name), dim: d.dim || "" });
-        }
+        if (d.tool === "label") roomLabels.push({ x: d.x1, y: d.y1, z: z + 0.5, name: tr(d.name), dim: d.dim || "" });
         if (d.tool === "room" && labelsOn) {
-          roomLabels.push({
-            x: (d.x1 + d.x2) / 2,
-            y: (d.y1 + d.y2) / 2,
-            z: z + 0.5,
-            name: tr("खोली"),
-            dim: `${fmt(Math.abs(d.x2 - d.x1))}×${fmt(Math.abs(d.y2 - d.y1))}`
-          });
+          roomLabels.push({ x: (d.x1 + d.x2) / 2, y: (d.y1 + d.y2) / 2, z: z + 0.5, name: tr("खोली"), dim: `${fmt(Math.abs(d.x2 - d.x1))}×${fmt(Math.abs(d.y2 - d.y1))}` });
         }
         if (d.tool === "wall") prism(faces, d.x1, d.y1, d.x2, d.y2, d.size || 0.5, z, z + 10, colorFor("wall", "#c98b6b", "#b84f2b"));
         if (d.tool === "door") prism(faces, d.x1, d.y1, d.x2, d.y2, 0.9, z, z + 7, colorFor("door", "#8d5524", "#e65100"));
@@ -2709,16 +2742,16 @@ Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|F
         if (d.tool === "column") {
           const cw = Array.isArray(d.size) ? d.size[0] / 12 : 0.75;
           const cd = Array.isArray(d.size) ? d.size[1] / 12 : 1;
-          prism(faces, d.x1 - cw / 2, d.y1, d.x1 + cw / 2, d.y1, cd, z, z + 10.5, colorFor("column", "#9e9e9e", "#d32f2f"));
+          prism(faces, d.x1 - cw / 2, d.y1, d.x1 + cw / 2, d.y1, cd, z, z + 10.5, colorFor("column", "#d32f2f", "#b71c1c"));
         }
         if (d.tool === "beam") {
           const bw = Array.isArray(d.size) ? d.size[0] / 12 : 0.75;
-          prism(faces, d.x1, d.y1, d.x2, d.y2, bw, z + 9.5, z + 10.5, colorFor("beam", "#78909c", "#2e7d32"));
+          prism(faces, d.x1, d.y1, d.x2, d.y2, bw, z + 9.5, z + 10.5, colorFor("beam", "#2e7d32", "#1b5e20"));
         }
         if (d.tool === "footing" && f === startF) {
           const fw = Array.isArray(d.size) ? d.size[0] : 3;
           const fd = Array.isArray(d.size) ? d.size[1] : 3;
-          prism(faces, d.x1 - fw / 2, d.y1, d.x1 + fw / 2, d.y1, fd, -1, 0, colorFor("footing", "#bcaaa4", "#c49000"));
+          prism(faces, d.x1 - fw / 2, d.y1, d.x1 + fw / 2, d.y1, fd, -1, 0, colorFor("footing", "#c49000", "#8d6e00"));
         }
         if (d.tool === "foundation" && f === startF) {
           prism(faces, d.x1, d.y1, d.x2, d.y2, d.size || 1.5, -1.5, 0, colorFor("foundation", "#757575", "#424242"));
@@ -2762,10 +2795,7 @@ Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|F
       g.closePath();
       g.fillStyle = f.color;
       g.fill();
-      if (!f.color.startsWith("rgba")) {
-        g.strokeStyle = "rgba(0,0,0,0.16)";
-        g.stroke();
-      }
+      if (!f.color.startsWith("rgba")) { g.strokeStyle = "rgba(0,0,0,0.16)"; g.stroke(); }
     };
 
     ground.forEach((f) => paint({ ...f, q: f.p.map(project) }));
@@ -2829,12 +2859,6 @@ Object.assign(WORDS, Object.fromEntries(`मजले|मंज़िलें|F
 })();
 
 // ===== मजला निवड =====
-Object.assign(WORDS, Object.fromEntries(`छत|छत|Roof
-बाल्कनी|बालकनी|Balcony
-पहिला मजला|पहली मंज़िल|First floor
-दुसरा मजला|दूसरी मंज़िल|Second floor
-तिसरा मजला|तीसरी मंज़िल|Third floor`.split("\n").map((l) => { const [mr, hi, en] = l.split("|"); return [mr, { hi, en }]; })));
-
 (function setupFloorPicker() {
   const nav = $("app-nav");
   if (!nav) return;
@@ -2924,7 +2948,7 @@ function makeDxf(list) {
   const items = Array.isArray(list) ? list : [];
   const n = items.find((d) => d.floors)?.floors || 1;
   const en = {
-    "बेडरूम": "Bedroom", "हॉल": "Hall", "किचन": "Kitchen", "बाथ-WC": "Bath-WC",
+    "बेडरूम": "Bedroom", "हॉल": "Hall", "लिव्हिंग रूम": "Living Room", "किचन": "Kitchen", "बाथ-WC": "Bath-WC",
     "देवघर": "Pooja", "जिना": "Stairs", "पार्किंग": "Parking", "दुकान": "Shop", "बाल्कनी": "Balcony"
   };
 
