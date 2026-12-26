@@ -17,6 +17,7 @@ let canvasOpened = false;
 let autoMade = false;
 let floors = 1;
 let floorNow = 0;
+let lastPaymentMeta = null;
 const onFloor = (d, f = floorNow) => d.fl === undefined || d.fl === f;
 const floorCount = () => drawings.find((d) => d.floors)?.floors || 1;
 let viewOnly = null;
@@ -1091,6 +1092,7 @@ async function buyCredits() {
     const realUpiId = "9975401708@kotakbank";
     const refCode = `EHP${Date.now().toString().slice(-6)}`;
     const displayAlias = `${refCode.toLowerCase()}@kotakbank`;
+    lastPaymentMeta = { refCode, displayAlias };
     const amt = (q.amount / 100).toFixed(2);
     const qrSrc = `${q.url}${q.url.includes("?") ? "&" : "?"}v=${Date.now()}`;
     const upiUrl = `upi://pay?pa=${encodeURIComponent(realUpiId)}&pn=${encodeURIComponent("Easy House Planner")}&am=${amt}&cu=INR&tr=${encodeURIComponent(refCode)}&tn=${encodeURIComponent(refCode)}`;
@@ -1108,7 +1110,7 @@ async function buyCredits() {
       <button id="submit-utr" type="button">UTR सादर करा</button>`;
 
     const adminEl = $("admin-box");
-    if (adminEl) $("user-card").appendChild(adminEl);
+    if (adminEl) $("user-card")?.appendChild(adminEl);
 
     $("copy-upi").onclick = async () => {
       try {
@@ -1140,8 +1142,15 @@ async function buyCredits() {
 
 async function submitUtr() {
   try {
-    await api("/api/submit-utr", { utr: $("utr-input").value });
+    const utr = $("utr-input")?.value?.trim() || "";
+    if (!utr) return showMessage("कृपया १२ अंकी UTR टाका.", true);
+    await api("/api/submit-utr", {
+      utr,
+      refCode: lastPaymentMeta?.refCode || "",
+      displayAlias: lastPaymentMeta?.displayAlias || ""
+    });
     box("pay-box").textContent = "UTR मिळाला. मंजुरी झाल्यावर डाउनलोड मिळतील.";
+    loadAdminPanel();
   } catch (e) {
     showMessage(e.message, true);
   }
@@ -1154,7 +1163,8 @@ async function loadAdminPanel() {
     el.innerHTML = `<h4>प्रलंबित पेमेंट (${items.length})</h4>`;
     items.forEach((p) => {
       const row = document.createElement("div");
-      row.textContent = `UTR ${p.utr} – ₹${p.amount_paise / 100} `;
+      const refTxt = p.ref_code ? ` [${p.ref_code}]` : "";
+      row.textContent = `UTR ${p.utr}${refTxt} – ₹${p.amount_paise / 100} `;
       ["approve", "reject"].forEach((action) => {
         const b = document.createElement("button");
         b.type = "button";
@@ -1162,6 +1172,7 @@ async function loadAdminPanel() {
         b.onclick = async () => {
           await api("/api/admin-payments", { action, id: p.id });
           loadAdminPanel();
+          refreshMaps();
         };
         row.appendChild(b);
       });
