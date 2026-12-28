@@ -3197,4 +3197,328 @@ function drawPhoto() {
   }, true);
 })();
 
+// ===== सर्व 5 अ‍ॅड-ऑन मॉड्यूल्स (BOQ+PDF, वास्तू, फर्निचर, अ‍ॅप/APK, कस्टम) =====
+(function setupAllAddons() {
+  const FURNITURE_PRESETS = [
+    { name: "बेड", w: 6, h: 6.5 },
+    { name: "सोफा", w: 7, h: 3 },
+    { name: "किचन ट्रॉली", w: 8, h: 2 },
+    { name: "कपाट", w: 6, h: 2 },
+    { name: "टीव्ही युनिट", w: 5, h: 1.5 }
+  ];
+
+  const VASTU_RULES = [
+    { key: "किचन", label: "किचन", want: [1, -1], tip: "आग्नेय (पूर्व-दक्षिण) दिशेला उत्तम." },
+    { key: "देवघर", label: "देवघर", want: [1, -1], tip: "ईशान्य (पूर्व-उत्तर) दिशेला प्राधान्य." },
+    { key: "बेडरूम", label: "बेडरूम", want: [-1, 1], tip: "नैऋत्य (दक्षिण-पश्चिम) दिशेला स्थिरता." },
+    { key: "जिना", label: "जिना", want: [-1, 1], tip: "दक्षिण किंवा पश्चिम भागात योग्य." },
+    { key: "पार्किंग", label: "पार्किंग", want: [1, 0], tip: "पुढील/पूर्व भागात सोयीचे." }
+  ];
+
+  let installPrompt = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    installPrompt = e;
+  });
+
+  function calcBoq(rates) {
+    const M = 35.315;
+    const fCount = floorCount();
+    const lenOf = (d) => Math.hypot((d.x2 || 0) - (d.x1 || 0), (d.y2 || 0) - (d.y1 || 0));
+    const wallLen = drawings.filter((d) => d.tool === "wall").reduce((s, d) => s + lenOf(d), 0) * fCount;
+    const colCount = drawings.filter((d) => d.tool === "column").length * fCount;
+    const beamLen = drawings.filter((d) => d.tool === "beam").reduce((s, d) => s + lenOf(d), 0) * fCount;
+    const footCount = drawings.filter((d) => d.tool === "footing").length;
+    const doorLen = drawings.filter((d) => d.tool === "door").reduce((s, d) => s + lenOf(d), 0) * fCount;
+    const winLen = drawings.filter((d) => d.tool === "window").reduce((s, d) => s + lenOf(d), 0) * fCount;
+
+    const thick = drawings.find((d) => d.tool === "wall")?.size || 0.75;
+    const openings = doorLen * 7 + winLen * 4;
+    const brickVol = Math.max(0, wallLen * 10 * thick - openings * thick) / M;
+    const concVol = (colCount * 0.75 * 10 + beamLen * 0.75 + footCount * 9) / M;
+
+    const qty = {
+      bricks: Math.ceil(brickVol * 500),
+      cement: Math.ceil(brickVol * 1.26 + concVol * 8),
+      sand: Math.ceil((brickVol * 0.27 + concVol * 0.43) * M),
+      agg: Math.ceil(concVol * 0.85 * M),
+      steel: Math.ceil(concVol * 100)
+    };
+
+    const r = {
+      bricks: Number(rates.bricks) || 8,
+      cement: Number(rates.cement) || 390,
+      sand: Number(rates.sand) || 55,
+      agg: Number(rates.agg) || 42,
+      steel: Number(rates.steel) || 68,
+      labour: Number(rates.labour) || 0
+    };
+
+    const amount =
+      qty.bricks * r.bricks +
+      qty.cement * r.cement +
+      qty.sand * r.sand +
+      qty.agg * r.agg +
+      qty.steel * r.steel +
+      r.labour;
+
+    return { fCount, wallLen, colCount, beamLen, qty, amount };
+  }
+
+  function scoreVastu(roadDir) {
+    const labels = drawings.filter((d) => d.tool === "label" && Number.isFinite(d.x1) && Number.isFinite(d.y1));
+    if (!labels.length) return { score: 0, checks: ["आधी 🏠 ऑटो किंवा लेबल्ससह नकाशा तयार करा."] };
+
+    const xs = labels.map((d) => d.x1);
+    const ys = labels.map((d) => d.y1);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2 || 1;
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2 || 1;
+    const rot = ((Number(roadDir) || 0) * Math.PI) / 2;
+
+    const checks = [];
+    let sum = 0;
+    let matched = 0;
+
+    VASTU_RULES.forEach((rule) => {
+      const found = labels.filter((d) => String(d.name || "").includes(rule.key));
+      if (!found.length) return;
+      matched += 1;
+
+      const avg = found.reduce(
+        (acc, d) => {
+          const dx = d.x1 - cx;
+          const dy = d.y1 - cy;
+          return {
+            x: acc.x + (dx * Math.cos(rot) - dy * Math.sin(rot)),
+            y: acc.y + (dx * Math.sin(rot) + dy * Math.cos(rot))
+          };
+        },
+        { x: 0, y: 0 }
+      );
+      const dot = Math.sign(avg.x / found.length) * rule.want[0] + Math.sign(avg.y / found.length) * rule.want[1];
+      const ok = dot >= 1;
+      sum += ok ? 100 : dot === 0 ? 60 : 25;
+      checks.push(`${ok ? "✅" : "⚠️"} ${rule.label}: ${ok ? "योग्य दिशेला" : rule.tip}`);
+    });
+
+    return { score: matched ? Math.round(sum / matched) : 50, checks };
+  }
+
+  function makeCard(id, html) {
+    const card = document.createElement("div");
+    card.id = id;
+    card.className = "card";
+    card.hidden = true;
+    card.innerHTML = html;
+    $("planner").appendChild(card);
+    return card;
+  }
+
+  function mount() {
+    const planner = $("planner");
+    const nav = $("app-nav");
+    if (!planner || !nav || $("suite-ready")) return;
+
+    const marker = document.createElement("span");
+    marker.id = "suite-ready";
+    marker.hidden = true;
+    planner.appendChild(marker);
+
+    const boqCard = makeCard("boq-card", `
+      <h2>📋 BOQ आणि PDF कोटेशन</h2>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;font-size:12px">
+        <label>वीट दर ₹ <input id="boq-r-bricks" type="number" value="8"></label>
+        <label>सिमेंट दर ₹ <input id="boq-r-cement" type="number" value="390"></label>
+        <label>वाळू दर ₹ <input id="boq-r-sand" type="number" value="55"></label>
+        <label>खडी दर ₹ <input id="boq-r-agg" type="number" value="42"></label>
+        <label>स्टील दर ₹ <input id="boq-r-steel" type="number" value="68"></label>
+        <label>मजुरी ₹ <input id="boq-r-labour" type="number" value="0"></label>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+        <button type="button" id="boq-calc">हिशेब</button>
+        <button type="button" id="boq-print">PDF / प्रिंट</button>
+        <button type="button" id="boq-txt">TXT</button>
+        <button type="button" id="boq-wa">WhatsApp</button>
+      </div>
+      <pre id="boq-out" style="white-space:pre-wrap;font-size:12px;background:#f4f8f6;padding:8px;border-radius:8px;margin-top:8px"></pre>
+    `);
+
+    const vastuCard = makeCard("vastu-card", `
+      <h2>🧭 वास्तु तपासणी</h2>
+      <label>रस्ता कोणत्या दिशेला?
+        <select id="vastu-dir">
+          <option value="0">उत्तर</option>
+          <option value="1">पूर्व</option>
+          <option value="2">दक्षिण</option>
+          <option value="3">पश्चिम</option>
+        </select>
+      </label>
+      <button type="button" id="vastu-run" style="margin-top:6px">तपासा</button>
+      <div id="vastu-out" style="font-size:12px;margin-top:8px;line-height:1.6"></div>
+    `);
+
+    const furnCard = makeCard("furn-card", `
+      <h2>🛋️ फर्निचर लेआउट</h2>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;font-size:12px">
+        <label>X <input id="fn-x" type="number" step="0.5" value="2" style="width:68px"></label>
+        <label>Y <input id="fn-y" type="number" step="0.5" value="2" style="width:68px"></label>
+      </div>
+      <select id="fn-preset" style="margin-top:6px">
+        ${FURNITURE_PRESETS.map((p, i) => `<option value="${i}">${p.name} (${p.w}'×${p.h}')</option>`).join("")}
+      </select>
+      <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+        <button type="button" id="fn-add">नकाशात ठेवा</button>
+        <button type="button" id="fn-undo">शेवटचे काढा</button>
+      </div>
+    `);
+
+    const appCard = makeCard("app-card", `
+      <h2>📱 अ‍ॅप / APK इंस्टॉल</h2>
+      <p style="font-size:12px;color:#334740">Android वर Chrome मधून <b>Add to Home screen</b> किंवा PWA/APK बिल्डर वापरा.</p>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" id="app-install">इंस्टॉल प्रॉम्प्ट</button>
+        <button type="button" id="app-copy">लिंक कॉपी</button>
+      </div>
+      <p id="app-msg" style="font-size:12px;margin-top:6px"></p>
+    `);
+
+    const customCard = makeCard("custom-card", `
+      <h2>🧩 कस्टम सॉफ्टवेअर जोडणी</h2>
+      <input id="cs-url" placeholder="https://... (किंवा खाली HTML पेस्ट करा)">
+      <textarea id="cs-html" rows="4" placeholder="ऐच्छिक HTML/JS कोड" style="margin-top:6px;width:100%"></textarea>
+      <button type="button" id="cs-open" style="margin-top:6px">उघडा</button>
+      <iframe id="cs-frame" sandbox="allow-scripts allow-forms" style="width:100%;height:280px;border:1px solid #cbd5e1;border-radius:8px;margin-top:8px"></iframe>
+    `);
+
+    const cards = [boqCard, vastuCard, furnCard, appCard, customCard];
+    const toggleCard = (target) => {
+      const show = target.hidden;
+      closeSheets();
+      cards.forEach((c) => { c.hidden = true; c.classList.remove("sheet"); });
+      target.hidden = !show;
+      if (show) {
+        target.style.setProperty("--top", `${nav.getBoundingClientRect().bottom + 6}px`);
+        target.classList.add("sheet");
+      }
+    };
+
+    const addNavBtn = (label, fn) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.onclick = fn;
+      nav.appendChild(b);
+    };
+
+    addNavBtn("📋 BOQ", () => { toggleCard(boqCard); if (!boqCard.hidden) $("boq-calc").click(); });
+    addNavBtn("🧭 वास्तू", () => { toggleCard(vastuCard); if (!vastuCard.hidden) $("vastu-run").click(); });
+    addNavBtn("🛋️ फर्निचर", () => toggleCard(furnCard));
+    addNavBtn("📱 अ‍ॅप", () => toggleCard(appCard));
+    addNavBtn("🧩 कस्टम", () => toggleCard(customCard));
+
+    const reportText = () => {
+      const res = calcBoq({
+        bricks: $("boq-r-bricks")?.value,
+        cement: $("boq-r-cement")?.value,
+        sand: $("boq-r-sand")?.value,
+        agg: $("boq-r-agg")?.value,
+        steel: $("boq-r-steel")?.value,
+        labour: $("boq-r-labour")?.value
+      });
+      return [
+        "Easy House Planner - BOQ कोटेशन",
+        `मजले: ${res.fCount} | भिंत: ${fmt(res.wallLen)} | कॉलम: ${res.colCount} | बीम: ${fmt(res.beamLen)}`,
+        `विटा: ${res.qty.bricks} | सिमेंट: ${res.qty.cement} गोणी`,
+        `वाळू: ${res.qty.sand} ft³ | खडी: ${res.qty.agg} ft³ | स्टील: ${res.qty.steel} kg`,
+        `अंदाजित एकूण: ₹${res.amount.toLocaleString("en-IN")}`
+      ].join("\n");
+    };
+
+    $("boq-calc").onclick = () => { $("boq-out").textContent = reportText(); };
+    $("boq-txt").onclick = () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([reportText()], { type: "text/plain;charset=utf-8" }));
+      a.download = "house-quotation.txt";
+      a.click();
+    };
+    $("boq-wa").onclick = () => window.open(`https://wa.me/?text=${encodeURIComponent(reportText())}`, "_blank", "noopener");
+    $("boq-print").onclick = () => {
+      const w = window.open("", "_blank");
+      if (!w) return;
+      w.document.write(`<pre style="font-family:sans-serif;font-size:16px;padding:20px">${reportText()}</pre>`);
+      w.document.close();
+      w.print();
+    };
+
+    $("vastu-run").onclick = () => {
+      const out = scoreVastu($("vastu-dir")?.value);
+      $("vastu-out").innerHTML = `<b>वास्तु स्कोअर: ${out.score}/100</b><br>${out.checks.join("<br>")}`;
+    };
+
+    $("fn-add").onclick = () => {
+      const p = FURNITURE_PRESETS[Number($("fn-preset").value) || 0];
+      const x = Number($("fn-x").value) || 0;
+      const y = Number($("fn-y").value) || 0;
+      undoStack.push([...drawings]);
+      drawings.push({
+        tool: "label",
+        name: p.name,
+        dim: `${p.w}'×${p.h}'`,
+        x1: x + p.w / 2,
+        y1: y + p.h / 2,
+        x2: x + p.w / 2,
+        y2: y + p.h / 2,
+        w: p.w,
+        h: p.h,
+        fl: floorNow,
+        floors: floorCount(),
+        _addonFurn: true
+      });
+      redraw();
+      updateSummary();
+    };
+
+    $("fn-undo").onclick = () => {
+      const idx = [...drawings].map((d, i) => (d._addonFurn ? i : -1)).filter((i) => i >= 0).pop();
+      if (idx !== undefined) {
+        undoStack.push([...drawings]);
+        drawings.splice(idx, 1);
+        redraw();
+        updateSummary();
+      }
+    };
+
+    $("app-install").onclick = async () => {
+      if (!installPrompt) {
+        $("app-msg").textContent = "ब्राउझर मेनूमधून Install / Add to Home screen निवडा.";
+        return;
+      }
+      installPrompt.prompt();
+      await installPrompt.userChoice;
+      installPrompt = null;
+    };
+    $("app-copy").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(location.href);
+        $("app-msg").textContent = "लिंक कॉपी झाली.";
+      } catch {
+        $("app-msg").textContent = location.href;
+      }
+    };
+
+    $("cs-open").onclick = () => {
+      const frame = $("cs-frame");
+      const html = $("cs-html").value.trim();
+      const url = $("cs-url").value.trim();
+      if (html) frame.srcdoc = html;
+      else if (url) frame.src = url;
+    };
+  }
+
+  new MutationObserver(() => {
+    if ($("app-nav") && !$("suite-ready")) mount();
+  }).observe(document.body, { childList: true, subtree: true });
+  mount();
+})();
+
 translateAll();
