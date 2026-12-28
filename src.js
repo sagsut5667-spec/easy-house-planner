@@ -239,6 +239,10 @@ async function resetPassword() {
   showMessage("पासवर्ड बदलण्यासाठी ईमेल पाठवला आहे.");
 }
 
+function removeMousePad() {
+  $("mouse-pad-widget")?.remove();
+}
+
 function updateUserScreen() {
   const authCard = $("auth-card");
   const userCard = $("user-card");
@@ -262,8 +266,12 @@ function updateUserScreen() {
     if (!currentUser && document.querySelector(".fs-mode")) $("fs-btn")?.click();
   }
 
-  if (currentUser) refreshMaps();
-  ensureMousePad();
+  if (currentUser) {
+    refreshMaps();
+    ensureMousePad();
+  } else {
+    removeMousePad();
+  }
 }
 
 function showAuthTab(tab) {
@@ -300,7 +308,8 @@ function resizeCanvas() {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   fitPlot();
   redraw();
-  ensureMousePad();
+  if (currentUser) ensureMousePad();
+  else removeMousePad();
 }
 
 // ===== Drawing: real feet, AutoCAD-style but simple =====
@@ -355,7 +364,7 @@ let startPoint = null;
 let cornerLock = false;
 let hoverPt = null;
 
-// कोपऱ्यातील गोल माउस व कर्सर
+// कोपऱ्यातील गोल माउस व कर्सर (फक्त लॉगिननंतर)
 let cursorPt = { x: 0, y: 0 };
 let cursorAnchor = { x: 0, y: 0 };
 let cursorDelta = { dx: 0, dy: 0, dist: 0 };
@@ -960,7 +969,7 @@ function drawGridLabels(W, H) {
 }
 
 function drawCursorOverlay() {
-  if (!ctx || !canvas) return;
+  if (!currentUser || !ctx || !canvas) return;
   const p = toPx(cursorPt.x, cursorPt.y);
 
   if (cursorDelta.dist > 0.01) {
@@ -1105,6 +1114,11 @@ function setupManualDimsBar() {
 
 function applyMousePadLayout(wrap) {
   if (!wrap) return;
+  if (!currentUser) {
+    wrap.hidden = true;
+    wrap.style.display = "none";
+    return;
+  }
   const target = document.fullscreenElement || document.body;
   if (wrap.parentElement !== target) target.appendChild(wrap);
   wrap.hidden = false;
@@ -1121,6 +1135,10 @@ function applyMousePadLayout(wrap) {
 }
 
 function ensureMousePad() {
+  if (!currentUser) {
+    removeMousePad();
+    return;
+  }
   const wrap = $("mouse-pad-widget");
   if (!wrap) {
     setupCornerMousePad();
@@ -1130,7 +1148,8 @@ function ensureMousePad() {
 }
 
 function setupCornerMousePad() {
-  $("mouse-pad-widget")?.remove();
+  removeMousePad();
+  if (!currentUser) return;
 
   const wrap = document.createElement("div");
   wrap.id = "mouse-pad-widget";
@@ -1425,7 +1444,8 @@ function injectDrawingTools() {
   fillSizes();
   updateSummary();
   setupManualDimsBar();
-  setupCornerMousePad();
+  if (currentUser) setupCornerMousePad();
+  else removeMousePad();
 }
 
 function circleCross(p, r, q, t) {
@@ -1875,7 +1895,8 @@ function setupFullscreen() {
     } catch (e) {}
     setTimeout(() => {
       resizeCanvas();
-      ensureMousePad();
+      if (currentUser) ensureMousePad();
+      else removeMousePad();
     }, 100);
   };
 
@@ -1890,7 +1911,10 @@ function setupFullscreen() {
   };
   document.addEventListener("fullscreenchange", () => {
     if (!document.fullscreenElement && card.classList.contains("fs-mode")) setFull(false);
-    setTimeout(ensureMousePad, 80);
+    setTimeout(() => {
+      if (currentUser) ensureMousePad();
+      else removeMousePad();
+    }, 80);
   });
   new ResizeObserver(() => resizeCanvas()).observe(holder);
 }
@@ -2119,14 +2143,16 @@ function setupSheets() {
     if (!card.classList.contains("fs-mode")) $("fs-btn").click();
     setTimeout(() => {
       resizeCanvas();
-      ensureMousePad();
+      if (currentUser) ensureMousePad();
     }, 150);
   });
   $("fs-btn").addEventListener("click", () => {
     closeSheets();
-    ensureMousePad();
+    if (currentUser) ensureMousePad();
+    else removeMousePad();
   });
-  ensureMousePad();
+  if (currentUser) ensureMousePad();
+  else removeMousePad();
 }
 setupSheets();
 
