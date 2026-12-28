@@ -32,11 +32,6 @@
         <option value="hi">हिंदी</option>
         <option value="en">English</option>
       </select>
-
-      <div class="view-switch" style="display:flex;gap:8px;justify-content:center;margin-top:10px;">
-        <button type="button" id="btn-view-auth">लॉगिन</button>
-        <button type="button" id="btn-view-planner" hidden>नकाशा</button>
-      </div>
     </header>
 
     <p id="message" role="status"></p>
@@ -124,7 +119,7 @@
       </button>
     </section>
 
-    <!-- Planner (hidden before login) -->
+    <!-- Planner (hidden until login via /src.js) -->
     <section id="planner" class="dashboard" hidden>
 
       <div class="card">
@@ -183,12 +178,7 @@
 
       <!-- Drawing area -->
       <div class="card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <h2 data-i18n="drawing" style="margin:0;">नकाशा काढा</h2>
-          <button type="button" id="toggle-cursor-mode" class="tool-button">
-            कर्सर मोड: बंद
-          </button>
-        </div>
+        <h2 data-i18n="drawing">नकाशा काढा</h2>
 
         <div class="drawing-tools">
           <button type="button" id="draw-wall" class="tool-button active">
@@ -209,7 +199,7 @@
         </div>
 
         <div class="canvas-container">
-          <canvas id="plan-canvas"></canvas>
+          <canvas id="plan-canvas" width="600" height="400"></canvas>
         </div>
 
         <div class="drawing-actions">
@@ -237,72 +227,13 @@
 
   <script type="module" src="/src.js"></script>
   <script>
-    (function () {
-      const authCard = document.getElementById("auth-card");
-      const userCard = document.getElementById("user-card");
-      const planner = document.getElementById("planner");
-      const btnAuth = document.getElementById("btn-view-auth");
-      const btnPlanner = document.getElementById("btn-view-planner");
-      const cursorBtn = document.getElementById("toggle-cursor-mode");
-      const canvas = document.getElementById("plan-canvas");
-
-      let cursorMode = false;
-
-      function syncVisibility() {
-        const isLoggedIn = Boolean(userCard && !userCard.hidden);
-        if (btnPlanner) btnPlanner.hidden = !isLoggedIn;
-        if (!isLoggedIn && planner) {
-          planner.hidden = true;
-          cursorMode = false;
-          updateCursorButton();
-        }
-      }
-
-      function updateCursorButton() {
-        if (!cursorBtn) return;
-        cursorBtn.textContent = cursorMode ? "कर्सर मोड: चालू" : "कर्सर मोड: बंद";
-        cursorBtn.classList.toggle("active", cursorMode);
-        if (canvas) {
-          canvas.style.cursor = cursorMode ? "crosshair" : "default";
-        }
-      }
-
-      if (userCard) {
-        new MutationObserver(syncVisibility).observe(userCard, {
-          attributes: true,
-          attributeFilter: ["hidden"]
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js").catch((err) => {
+          console.warn("SW registration failed:", err);
         });
-      }
-
-      btnAuth?.addEventListener("click", () => {
-        if (planner) planner.hidden = true;
-        const isLoggedIn = Boolean(userCard && !userCard.hidden);
-        if (userCard) userCard.hidden = !isLoggedIn;
-        if (authCard) authCard.hidden = isLoggedIn;
       });
-
-      btnPlanner?.addEventListener("click", () => {
-        if (userCard && userCard.hidden) return;
-        if (planner) {
-          planner.hidden = false;
-          planner.scrollIntoView({ behavior: "smooth" });
-        }
-      });
-
-      cursorBtn?.addEventListener("click", () => {
-        cursorMode = !cursorMode;
-        updateCursorButton();
-        window.dispatchEvent(new CustomEvent("cursor-mode-change", { detail: { enabled: cursorMode } }));
-      });
-
-      syncVisibility();
-
-      if ("serviceWorker" in navigator) {
-        window.addEventListener("load", () => {
-          navigator.serviceWorker.register("/sw.js").catch(() => {});
-        });
-      }
-    })();
+    }
   </script>
 </body>
 </html>
