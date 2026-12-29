@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Easy House Planner — Auth Gate</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+    .auth-wrap {
+      min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    .auth-card {
+      width: 100%; max-width: 400px; background: #1e293b; border: 1px solid #334155;
+      border-radius: 14px; padding: 22px; box-shadow: 0 12px 30px rgba(0,0,0,.35);
+    }
+    h1 { margin: 0 0 6px; font-size: 20px; color: #f8fafc; }
+    p.sub { margin: 0 0 16px; font-size: 13px; color: #94a3b8; }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+    .tab-btn {
+      padding: 9px; border: 1px solid #475569; background: #0f172a; color: #cbd5e1;
+      border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px;
+    }
+    .tab-btn.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+    label { display: block; font-size: 12px; color: #cbd5e1; margin: 10px 0 4px; }
+    input {
+      width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569;
+      background: #0f172a; color: #f8fafc; font-size: 14px;
+    }
+    .btn {
+      width: 100%; margin-top: 14px; padding: 11px; border: 0; border-radius: 8px;
+      background: #16a34a; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer;
+    }
+    .btn.secondary { background: #334155; margin-top: 8px; }
+    .link-btn {
+      background: none; border: 0; color: #60a5fa; font-size: 12px;
+      cursor: pointer; padding: 8px 0 0; text-decoration: underline;
+    }
+    .msg {
+      margin-top: 12px; padding: 10px; border-radius: 8px; font-size: 13px;
+      display: none; white-space: pre-line;
+    }
+    .msg.ok { display: block; background: #052e16; color: #86efac; border: 1px solid #166534; }
+    .msg.err { display: block; background: #450a0a; color: #fca5a5; border: 1px solid #991b1b; }
+    #app-content { display: none; padding: 20px; max-width: 900px; margin: 0 auto; }
+    .topbar {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      background: #1e293b; padding: 12px 16px; border-radius: 10px; margin-bottom: 16px;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+
+  <!-- AUTH GATE: लॉगिन झाल्याशिवाय मुख्य अ‍ॅप दिसणार नाही -->
+  <section id="auth-gate" class="auth-wrap">
+    <div class="auth-card">
+      <h1>Easy House Planner</h1>
+      <p class="sub">नकाशा व फीचर्स वापरण्यासाठी लॉगिन आवश्यक आहे.</p>
+
+      <div class="tabs">
+        <button type="button" class="tab-btn active" id="tab-email" onclick="switchTab('email')">ईमेल / पासवर्ड</button>
+        <button type="button" class="tab-btn" id="tab-otp" onclick="switchTab('otp')">मोबाईल OTP</button>
+      </div>
+
+      <!-- ईमेल + पासवर्ड -->
+      <div id="pane-email">
+        <label for="email">ईमेल</label>
+        <input id="email" type="email" placeholder="you@example.com" autocomplete="email" />
+
+        <label for="password">पासवर्ड</label>
+        <input id="password" type="password" placeholder="••••••••" autocomplete="current-password" />
+
+        <button type="button" class="btn" onclick="signInEmail()">लॉगिन करा</button>
+        <button type="button" class="btn secondary" onclick="signUpEmail()">नवीन खाते तयार करा</button>
+        <button type="button" class="link-btn" onclick="resetPassword()">पासवर्ड विसरलात? (Forgot Password)</button>
+      </div>
+
+      <!-- मोबाईल OTP -->
+      <div id="pane-otp" class="hidden">
+        <label for="phone">मोबाईल नंबर (देश कोडसह)</label>
+        <input id="phone" type="tel" placeholder="+919876543210" autocomplete="tel" />
+        <button type="button" class="btn" onclick="sendOtp()">OTP पाठवा</button>
+
+        <div id="otp-verify-box" class="hidden">
+          <label for="otp-code">OTP कोड</label>
+          <input id="otp-code" type="text" inputmode="numeric" placeholder="6 अंकी OTP" />
+          <button type="button" class="btn" onclick="verifyOtp()">OTP तपासा व लॉगिन करा</button>
+        </div>
+      </div>
+
+      <div id="auth-msg" class="msg"></div>
+    </div>
+  </section>
+
+  <!-- मुख्य अ‍ॅप कंटेनर (Auth Gate पार केल्यावरच दिसेल) -->
+  <main id="app-content">
+    <div class="topbar">
+      <div>
+        <strong>Easy House Planner</strong>
+        <div id="user-badge" style="font-size:12px;color:#94a3b8;"></div>
+      </div>
+      <button type="button" class="tab-btn" onclick="logout()">Logout</button>
+    </div>
+
+    <div class="auth-card" style="max-width:100%;">
+      <h2 style="margin:0 0 8px;font-size:18px;">टप्पा १ यशस्वी (Auth Unlocked)</h2>
+      <p class="sub" style="margin:0;">येथे पुढे टप्पा २ (ट्यूटोरियल व्हिडिओ, लोकेशन प्रोफाइल, मेजर्मेंट व कॅनव्हास) जोडता येईल.</p>
+    </div>
+  </main>
+
+  <script>
+    const SUPABASE_URL = "https://djmrpmxhqtxgcsoeanbv.supabase.co";
+    const SUPABASE_ANON_KEY = "Sb_publishable_d83M_j0OX8ZQBQtUb9775g_zqyGjRfz";
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    function showMsg(text, isError = false) {
+      const el = document.getElementById("auth-msg");
+      el.textContent = text;
+      el.className = "msg " + (isError ? "err" : "ok");
+    }
+
+    function switchTab(mode) {
+      const isEmail = mode === "email";
+      document.getElementById("tab-email").classList.toggle("active", isEmail);
+      document.getElementById("tab-otp").classList.toggle("active", !isEmail);
+      document.getElementById("pane-email").classList.toggle("hidden", !isEmail);
+      document.getElementById("pane-otp").classList.toggle("hidden", isEmail);
+      document.getElementById("auth-msg").className = "msg";
+    }
+
+    async function signInEmail() {
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      if (!email || !password) return showMsg("कृपया ईमेल आणि पासवर्ड भरा.", true);
+
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) return showMsg("लॉगिन अयशस्वी: " + error.message, true);
+      showMsg("लॉगिन यशस्वी!");
+    }
+
+    async function signUpEmail() {
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      if (!email || password.length < 6) return showMsg("ईमेल आणि किमान 6 अक्षरांचा पासवर्ड भरा.", true);
+
+      const { error } = await sb.auth.signUp({ email, password });
+      if (error) return showMsg("नोंदणी अयशस्वी: " + error.message, true);
+      showMsg("खाते तयार झाले. ईमेल कन्फर्मेशन (चालू असल्यास) तपासा.");
+    }
+
+    async function resetPassword() {
+      const email = document.getElementById("email").value.trim();
+      if (!email) return showMsg("पासवर्ड रीसेटसाठी आधी ईमेल टाका.", true);
+
+      const { error } = await sb.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin + window.location.pathname
+      });
+      if (error) return showMsg("रीसेट लिंक पाठवता आली नाही: " + error.message, true);
+      showMsg("पासवर्ड रीसेट लिंक तुमच्या ईमेलवर पाठवली आहे.");
+    }
+
+    async function sendOtp() {
+      let phone = document.getElementById("phone").value.trim();
+      if (!phone.startsWith("+")) phone = "+91" + phone.replace(/^0+/, "");
+      if (phone.length < 12) return showMsg("योग्य मोबाईल नंबर टाका (उदा. +919876543210).", true);
+
+      const { error } = await sb.auth.signInWithOtp({ phone });
+      if (error) return showMsg("OTP पाठवता आला नाही: " + error.message, true);
+
+      document.getElementById("otp-verify-box").classList.remove("hidden");
+      showMsg("OTP पाठवला आहे. खालील बॉक्समध्ये टाका.");
+    }
+
+    async function verifyOtp() {
+      let phone = document.getElementById("phone").value.trim();
+      if (!phone.startsWith("+")) phone = "+91" + phone.replace(/^0+/, "");
+      const token = document.getElementById("otp-code").value.trim();
+      if (!token) return showMsg("OTP कोड टाका.", true);
+
+      const { error } = await sb.auth.verifyOtp({ phone, token, type: "sms" });
+      if (error) return showMsg("OTP चुकीचा आहे: " + error.message, true);
+      showMsg("OTP व्हेरिफाय झाले!");
+    }
+
+    async function logout() {
+      await sb.auth.signOut();
+    }
+
+    function applySessionState(session) {
+      const gate = document.getElementById("auth-gate");
+      const app = document.getElementById("app-content");
+      const badge = document.getElementById("user-badge");
+
+      if (session && session.user) {
+        gate.style.display = "none";
+        app.style.display = "block";
+        badge.textContent = session.user.email || session.user.phone || session.user.id;
+      } else {
+        app.style.display = "none";
+        gate.style.display = "flex";
+      }
+    }
+
+    sb.auth.getSession().then(({ data }) => applySessionState(data.session));
+    sb.auth.onAuthStateChange((_event, session) => applySessionState(session));
+  </script>
+</body>
+</html>
