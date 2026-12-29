@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="mr">
 <head>
@@ -8,6 +9,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="House Planner">
   <title>Easy House Planner</title>
+
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
@@ -36,8 +38,80 @@
 
     <p id="message" role="status"></p>
 
+    <!-- Terms and Conditions -->
+    <section id="terms-card" class="card" hidden>
+      <h2>अटी व शर्ती</h2>
+      <p>
+        Easy House Planner वापरण्यापूर्वी खालील अटी काळजीपूर्वक वाचा.
+      </p>
+
+      <div style="max-height:300px;overflow-y:auto;padding:12px;border:1px solid #ccc;border-radius:10px;">
+        <h3>1. नकाशा आणि मोजमाप</h3>
+        <p>
+          प्लॉटची लांबी, रुंदी, दिशा आणि इतर मोजमाप अचूक भरण्याची जबाबदारी वापरकर्त्याची आहे.
+        </p>
+
+        <h3>2. बांधकाम आणि संरचना</h3>
+        <p>
+          ॲपमधील पाया, कॉलम, बीम, स्लॅब आणि इतर बांधकामविषयक माहिती प्राथमिक नियोजनासाठी आहे.
+          प्रत्यक्ष बांधकामापूर्वी पात्र स्ट्रक्चरल इंजिनिअरचा सल्ला आणि मंजुरी घेणे आवश्यक आहे.
+        </p>
+
+        <h3>3. अधिकृत नकाशा</h3>
+        <p>
+          ॲपमधून तयार केलेला नकाशा हा सरकारी मंजूर नकाशा किंवा अभियांत्रिकी प्रमाणपत्र नाही.
+        </p>
+
+        <h3>4. खर्चाचा अंदाज</h3>
+        <p>
+          साहित्य आणि मजुरीचे दर बदलू शकतात. त्यामुळे खर्चाचा अंदाज अंतिम किंमत समजू नये.
+        </p>
+
+        <h3>5. सेवा पुरवठादार</h3>
+        <p>
+          ॲपमधील कंत्राटदार, कामगार किंवा इतर सेवा पुरवठादारांची माहिती स्वतंत्रपणे तपासण्याची जबाबदारी वापरकर्त्याची आहे.
+        </p>
+
+        <h3>6. जबाबदारी</h3>
+        <p>
+          चुकीची मोजमापे, प्रत्यक्ष बांधकामातील चुका किंवा तृतीय पक्षांशी झालेले व्यवहार यांची जबाबदारी वापरकर्त्याची राहील.
+        </p>
+
+        <h3>7. खाते आणि सुरक्षितता</h3>
+        <p>
+          स्वतःच्या खात्याची माहिती आणि पासवर्ड सुरक्षित ठेवणे वापरकर्त्याची जबाबदारी आहे.
+        </p>
+
+        <h3>8. अटींमधील बदल</h3>
+        <p>
+          ॲपच्या अटी व शर्ती भविष्यात बदलू शकतात. नवीन आवृत्ती स्वीकारल्याशिवाय ॲपचा वापर सुरू ठेवता येणार नाही.
+        </p>
+      </div>
+
+      <p style="margin-top:15px;">
+        <label style="display:flex;align-items:flex-start;gap:10px;">
+          <input
+            type="checkbox"
+            id="terms-checkbox"
+            style="width:20px;height:20px;flex-shrink:0;"
+          >
+          <span>
+            मी वरील अटी व शर्ती वाचल्या आहेत आणि त्या मला मान्य आहेत.
+          </span>
+        </label>
+      </p>
+
+      <button id="accept-terms" type="button" disabled>
+        अटी व शर्ती मान्य करा
+      </button>
+
+      <p style="font-size:13px;color:#777;">
+        अटींची आवृत्ती: 1.0
+      </p>
+    </section>
+
     <!-- Login and Signup -->
-    <section id="auth-card" class="card auth-card">
+    <section id="auth-card" class="card auth-card" hidden>
 
       <div class="auth-tabs">
         <button type="button" id="show-login" data-i18n="login">
@@ -53,20 +127,10 @@
         <h2 data-i18n="login">लॉगिन</h2>
 
         <label for="login-email" data-i18n="email">ईमेल</label>
-        <input
-          id="login-email"
-          type="email"
-          autocomplete="email"
-          required
-        >
+        <input id="login-email" type="email" autocomplete="email" required>
 
         <label for="login-password" data-i18n="password">पासवर्ड</label>
-        <input
-          id="login-password"
-          type="password"
-          autocomplete="current-password"
-          required
-        >
+        <input id="login-password" type="password" autocomplete="current-password" required>
 
         <button id="login-button" type="submit" data-i18n="loginButton">
           लॉगिन करा
@@ -81,28 +145,13 @@
         <h2 data-i18n="signup">नवीन खाते तयार करा</h2>
 
         <label for="signup-name" data-i18n="name">पूर्ण नाव</label>
-        <input
-          id="signup-name"
-          type="text"
-          autocomplete="name"
-        >
+        <input id="signup-name" type="text" autocomplete="name">
 
         <label for="signup-email" data-i18n="email">ईमेल</label>
-        <input
-          id="signup-email"
-          type="email"
-          autocomplete="email"
-          required
-        >
+        <input id="signup-email" type="email" autocomplete="email" required>
 
         <label for="signup-password" data-i18n="password">पासवर्ड</label>
-        <input
-          id="signup-password"
-          type="password"
-          autocomplete="new-password"
-          minlength="6"
-          required
-        >
+        <input id="signup-password" type="password" autocomplete="new-password" minlength="6" required>
 
         <button id="signup-button" type="submit" data-i18n="signupButton">
           खाते तयार करा
@@ -119,12 +168,11 @@
       </button>
     </section>
 
-    <!-- Planner (hidden until login via /src.js) -->
+    <!-- Planner -->
     <section id="planner" class="dashboard" hidden>
 
       <div class="card">
         <h2 data-i18n="planner">घराचा नकाशा तयार करा</h2>
-
         <h3>प्लॉटची मापे</h3>
 
         <div class="measurement-grid">
@@ -176,26 +224,14 @@
         </button>
       </div>
 
-      <!-- Drawing area -->
       <div class="card">
         <h2 data-i18n="drawing">नकाशा काढा</h2>
 
         <div class="drawing-tools">
-          <button type="button" id="draw-wall" class="tool-button active">
-            भिंत
-          </button>
-
-          <button type="button" id="draw-door" class="tool-button">
-            दरवाजा
-          </button>
-
-          <button type="button" id="draw-window" class="tool-button">
-            खिडकी
-          </button>
-
-          <button type="button" id="draw-room" class="tool-button">
-            खोली
-          </button>
+          <button type="button" id="draw-wall" class="tool-button active">भिंत</button>
+          <button type="button" id="draw-door" class="tool-button">दरवाजा</button>
+          <button type="button" id="draw-window" class="tool-button">खिडकी</button>
+          <button type="button" id="draw-room" class="tool-button">खोली</button>
         </div>
 
         <div class="canvas-container">
@@ -203,20 +239,14 @@
         </div>
 
         <div class="drawing-actions">
-          <button type="button" id="undo-drawing" data-i18n="undo">
-            मागील कृती रद्द करा
-          </button>
-
-          <button type="button" id="save-plan" data-i18n="save">
-            नकाशा जतन करा
-          </button>
+          <button type="button" id="undo-drawing" data-i18n="undo">मागील कृती रद्द करा</button>
+          <button type="button" id="save-plan" data-i18n="save">नकाशा जतन करा</button>
         </div>
 
         <p>
           सूचना: सध्या हे प्राथमिक रेखाटन आहे. अचूक बांधकाम मापांचा CAD नकाशा नाही.
         </p>
       </div>
-
     </section>
 
     <footer>
@@ -226,6 +256,7 @@
   </main>
 
   <script type="module" src="/src.js"></script>
+
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
