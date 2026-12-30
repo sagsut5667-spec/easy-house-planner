@@ -54,48 +54,59 @@
 </head>
 <body>
 
-  <!-- AUTH GATE: लॉगिन झाल्याशिवाय मुख्य अ‍ॅप दिसणार नाही -->
   <section id="auth-gate" class="auth-wrap">
     <div class="auth-card">
       <h1>Easy House Planner</h1>
       <p class="sub">नकाशा व फीचर्स वापरण्यासाठी लॉगिन आवश्यक आहे.</p>
 
-      <div class="tabs">
-        <button type="button" class="tab-btn active" id="tab-email" onclick="switchTab('email')">ईमेल / पासवर्ड</button>
-        <button type="button" class="tab-btn" id="tab-otp" onclick="switchTab('otp')">मोबाईल OTP</button>
-      </div>
-
-      <!-- ईमेल + पासवर्ड -->
-      <div id="pane-email">
-        <label for="email">ईमेल</label>
-        <input id="email" type="email" placeholder="you@example.com" autocomplete="email" />
-
-        <label for="password">पासवर्ड</label>
-        <input id="password" type="password" placeholder="••••••••" autocomplete="current-password" />
-
-        <button type="button" class="btn" onclick="signInEmail()">लॉगिन करा</button>
-        <button type="button" class="btn secondary" onclick="signUpEmail()">नवीन खाते तयार करा</button>
-        <button type="button" class="link-btn" onclick="resetPassword()">पासवर्ड विसरलात? (Forgot Password)</button>
-      </div>
-
-      <!-- मोबाईल OTP -->
-      <div id="pane-otp" class="hidden">
-        <label for="phone">मोबाईल नंबर (देश कोडसह)</label>
-        <input id="phone" type="tel" placeholder="+919876543210" autocomplete="tel" />
-        <button type="button" class="btn" onclick="sendOtp()">OTP पाठवा</button>
-
-        <div id="otp-verify-box" class="hidden">
-          <label for="otp-code">OTP कोड</label>
-          <input id="otp-code" type="text" inputmode="numeric" placeholder="6 अंकी OTP" />
-          <button type="button" class="btn" onclick="verifyOtp()">OTP तपासा व लॉगिन करा</button>
+      <div id="auth-forms">
+        <div class="tabs">
+          <button type="button" class="tab-btn active" id="tab-email" onclick="switchTab('email')">ईमेल / पासवर्ड</button>
+          <button type="button" class="tab-btn" id="tab-otp" onclick="switchTab('otp')">मोबाईल OTP</button>
         </div>
+
+        <div id="pane-email">
+          <label for="email">ईमेल</label>
+          <input id="email" type="email" placeholder="you@example.com" autocomplete="email" />
+
+          <label for="password">पासवर्ड</label>
+          <input id="password" type="password" placeholder="••••••••" autocomplete="current-password" />
+
+          <button type="button" class="btn" onclick="signInEmail()">लॉगिन करा</button>
+          <button type="button" class="btn secondary" onclick="signUpEmail()">नवीन खाते तयार करा</button>
+          <button type="button" class="link-btn" onclick="resetPassword()">पासवर्ड विसरलात? (Forgot Password)</button>
+        </div>
+
+        <div id="pane-otp" class="hidden">
+          <label for="phone">मोबाईल नंबर (देश कोडसह)</label>
+          <input id="phone" type="tel" placeholder="+919876543210" autocomplete="tel" />
+          <button type="button" class="btn" onclick="sendOtp()">OTP पाठवा</button>
+
+          <div id="otp-verify-box" class="hidden">
+            <label for="otp-code">OTP कोड</label>
+            <input id="otp-code" type="text" inputmode="numeric" placeholder="6 अंकी OTP" />
+            <button type="button" class="btn" onclick="verifyOtp()">OTP तपासा व लॉगिन करा</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- नवीन पासवर्ड सेट करण्याचा बॉक्स -->
+      <div id="recovery-box" class="hidden">
+        <p class="sub" style="margin-bottom:10px;">तुमचा नवीन पासवर्ड सेट करा.</p>
+        <label for="new-password">नवीन पासवर्ड</label>
+        <input id="new-password" type="password" placeholder="किमान 6 अक्षरे" autocomplete="new-password" />
+
+        <label for="confirm-password">पासवर्ड पुन्हा टाका</label>
+        <input id="confirm-password" type="password" placeholder="पासवर्ड कन्फर्म करा" autocomplete="new-password" />
+
+        <button type="button" class="btn" onclick="updatePassword()">पासवर्ड अपडेट करा</button>
+        <button type="button" class="btn secondary" onclick="cancelRecovery()">रद्द करा</button>
       </div>
 
       <div id="auth-msg" class="msg"></div>
     </div>
   </section>
 
-  <!-- मुख्य अ‍ॅप कंटेनर (Auth Gate पार केल्यावरच दिसेल) -->
   <main id="app-content">
     <div class="topbar">
       <div>
@@ -116,6 +127,13 @@
     const SUPABASE_ANON_KEY = "Sb_publishable_d83M_j0OX8ZQBQtUb9775g_zqyGjRfz";
 
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    let isRecoveryMode = false;
+
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const queryParams = new URLSearchParams(window.location.search);
+    if (hashParams.get("type") === "recovery" || queryParams.get("type") === "recovery") {
+      isRecoveryMode = true;
+    }
 
     function showMsg(text, isError = false) {
       const el = document.getElementById("auth-msg");
@@ -163,6 +181,29 @@
       showMsg("पासवर्ड रीसेट लिंक तुमच्या ईमेलवर पाठवली आहे.");
     }
 
+    async function updatePassword() {
+      const pwd = document.getElementById("new-password").value;
+      const confirmPwd = document.getElementById("confirm-password").value;
+
+      if (pwd.length < 6) return showMsg("नवीन पासवर्ड किमान 6 अक्षरांचा असावा.", true);
+      if (pwd !== confirmPwd) return showMsg("दोन्ही पासवर्ड सारखे नाहीत.", true);
+
+      const { data, error } = await sb.auth.updateUser({ password: pwd });
+      if (error) return showMsg("पासवर्ड अपडेट झाला नाही: " + error.message, true);
+
+      isRecoveryMode = false;
+      document.getElementById("new-password").value = "";
+      document.getElementById("confirm-password").value = "";
+      showMsg("पासवर्ड यशस्वीरीत्या बदलला आहे!");
+      applySessionState(data?.session || (await sb.auth.getSession()).data.session);
+    }
+
+    async function cancelRecovery() {
+      isRecoveryMode = false;
+      await sb.auth.signOut();
+      applySessionState(null);
+    }
+
     async function sendOtp() {
       let phone = document.getElementById("phone").value.trim();
       if (!phone.startsWith("+")) phone = "+91" + phone.replace(/^0+/, "");
@@ -187,13 +228,27 @@
     }
 
     async function logout() {
+      isRecoveryMode = false;
       await sb.auth.signOut();
     }
 
     function applySessionState(session) {
       const gate = document.getElementById("auth-gate");
       const app = document.getElementById("app-content");
+      const forms = document.getElementById("auth-forms");
+      const recovery = document.getElementById("recovery-box");
       const badge = document.getElementById("user-badge");
+
+      if (session && session.user && isRecoveryMode) {
+        gate.style.display = "flex";
+        app.style.display = "none";
+        forms.classList.add("hidden");
+        recovery.classList.remove("hidden");
+        return;
+      }
+
+      forms.classList.remove("hidden");
+      recovery.classList.add("hidden");
 
       if (session && session.user) {
         gate.style.display = "none";
@@ -206,7 +261,12 @@
     }
 
     sb.auth.getSession().then(({ data }) => applySessionState(data.session));
-    sb.auth.onAuthStateChange((_event, session) => applySessionState(session));
+    sb.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY") {
+        isRecoveryMode = true;
+      }
+      applySessionState(session);
+    });
   </script>
 </body>
 </html>
